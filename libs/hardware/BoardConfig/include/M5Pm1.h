@@ -79,6 +79,7 @@ constexpr uint8_t DCDC_EN = 1 << 1;   // 5V DCDC
 constexpr uint8_t LDO_EN = 1 << 2;    // 3.3V LDO = WS2812 RGB rail (+ green indicator LED)
 constexpr uint8_t BOOST_EN = 1 << 3;  // 5VINOUT / Grove boost
 constexpr uint8_t LED_R_EN = 1 << 4;  // Paper Mono: red leg of the discrete RGB LED
+constexpr uint8_t LED_EN = LED_R_EN;  // PaperDIY: the single red LED (LED_EN pin)
 
 constexpr uint8_t WAKE_PWR_BUTTON = 1 << 2;
 constexpr uint8_t WAKE_EXTERNAL = 1 << 5;
@@ -87,6 +88,7 @@ constexpr uint8_t BTN_EVENT = 1 << 7;
 constexpr uint8_t BTN_PRESSED = 1 << 0;
 constexpr uint8_t BTN_DOWNLOAD_LOCK = 1 << 7;
 constexpr uint8_t BTN_SINGLE_RESET_DISABLE = 1 << 0;
+constexpr uint8_t BTN_DOUBLE_OFF_DISABLE = 1 << 0;  // in REG_BTN_CFG_2
 constexpr uint8_t SYS_CMD_SHUTDOWN = 0xA1;
 
 // EPD_EN is wired to PMIC GPIO0.
@@ -184,6 +186,10 @@ inline bool configureAppPowerButton(uint8_t* configuredValue = nullptr) {
   if (configuredValue) *configuredValue = verify;
   return (verify & (BTN_SINGLE_RESET_DISABLE | BTN_DOWNLOAD_LOCK)) == BTN_SINGLE_RESET_DISABLE;
 }
+
+// Stops the PM1 from cutting the power on a quick double press, so both presses
+// reach the firmware as clicks. Shutdown then only happens by command.
+inline bool disableDoubleClickPowerOff() { return updateRegChecked(REG_BTN_CFG_2, 0, BTN_DOUBLE_OFF_DISABLE); }
 
 inline bool readButtonStatus(uint8_t* value) { return readReg(REG_BTN_STATUS, value); }
 

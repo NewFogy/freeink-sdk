@@ -60,7 +60,7 @@ inline bool ensureBooted() {
   if (!wake.valid) wake.valid = readWakeSource(&wake.source);
   // Clear the latch only once it was captured, so a failed read does not lose it.
   const bool wakeHandled = wake.valid && clearWakeSource();
-  ready = wakeHandled && configureAppPowerButton() &&
+  ready = wakeHandled && configureAppPowerButton() && disableDoubleClickPowerOff() &&
           // The PM1 only charges when CHG_EN is set, and clears it on every reset.
           updateRegChecked(REG_PWR_CFG, 0, CHG_EN) &&
           // EPD_PWR: plain GPIO, push-pull output. The level is left alone, so a rail
@@ -106,6 +106,22 @@ inline bool pollPowerButtonClicked(unsigned long nowMs) {
   if (!ensureBooted()) return false;
   uint8_t status = 0;
   return m5pm1::readButtonStatus(&status) && (status & m5pm1::BTN_EVENT) != 0;
+}
+
+// Physical level of the power button (true = held down). Returns false when the PM1
+// could not be read, so a bus error is never taken for "released".
+inline bool readPowerButtonPressed(bool* pressed) {
+  if (!pressed || !ensureBooted()) return false;
+  uint8_t status = 0;
+  if (!m5pm1::readButtonStatus(&status)) return false;
+  *pressed = (status & m5pm1::BTN_PRESSED) != 0;
+  return true;
+}
+
+// The board's one red LED. It is on or off only: no brightness, no colour.
+inline bool setStatusLed(bool on) {
+  if (!ensureBooted()) return false;
+  return m5pm1::updateRegChecked(m5pm1::REG_PWR_CFG, on ? 0 : m5pm1::LED_EN, on ? m5pm1::LED_EN : 0);
 }
 
 }  // namespace paperdiy
