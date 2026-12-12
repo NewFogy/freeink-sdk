@@ -1,0 +1,56 @@
+#pragma once
+
+// Turns power-button level samples into click and hold events.
+//
+// Pure logic: the caller supplies the time and the sampled level, and says
+// whether the sample could be read. A press that is already down on the first
+// sample (the click that turned the board on) is ignored until it is released.
+
+#include "PressTimeline.h"
+
+namespace freeink {
+
+// How long the button is held to ask for sleep. The PM1's own long-press (download
+// mode) is longer, but its length is not published: confirm on the device.
+constexpr unsigned long POWER_HOLD_MS = 3000;
+
+struct PowerButtonEvents {
+  bool pressStarted = false;  // went down on this sample
+  bool clicked = false;       // went up on this sample after a short press
+  bool holdReached = false;   // crossed the hold mark while still down (fires once)
+  bool down = false;          // held down right now
+};
+
+class PowerButtonTracker {
+ public:
+  PowerButtonEvents update(unsigned long nowMs, bool down, bool sampleOk) {
+    PowerButtonEvents events;
+    if (!sampleOk) {
+      events.down = timeline_.down();
+      return events;
+    }
+    if (!seeded_) {
+      seeded_ = true;
+      ignoring_ = down;
+    }
+    if (ignoring_) {
+      if (!down) ignoring_ = false;
+      return events;
+    }
+    const PressEvents pressed = timeline_.update(nowMs, down);
+    events.pressStarted = pressed.started;
+    events.holdReached = pressed.holdReached;
+    events.clicked = pressed.released && pressed.kind == PressKind::Tap;
+    events.down = timeline_.down();
+    return events;
+  }
+
+  bool down() const { return timeline_.down(); }
+
+ private:
+  PressTimeline timeline_{POWER_HOLD_MS, 0};
+  bool seeded_ = false;
+  bool ignoring_ = false;
+};
+
+}  // namespace freeink
