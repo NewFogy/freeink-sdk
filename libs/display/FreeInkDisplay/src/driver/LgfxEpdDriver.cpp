@@ -392,11 +392,17 @@ void LgfxEpdDriver::deepSleep(EpdBus& bus) {
 // `const LgfxEpdConfig& yourConfig();` in namespace freeink and builds with
 // -DFREEINK_LGFX_EPD_CONFIG=yourConfig. The SDK's board-support libraries provide
 // the default configs for FREEINK_DEVICE_LILYGO (BoardT5S3) and
-// FREEINK_DEVICE_PAPERS3 (BoardPaperS3) builds.
+// FREEINK_DEVICE_PAPERS3 (BoardPaperS3) and FREEINK_DEVICE_PAPERDIY (BoardPaperDIY) builds.
 #if FREEINK_DEVICE_LILYGO
 const LgfxEpdConfig& lilygoT5S3LgfxConfig();
 PanelDriver& lgfxEpdDriver() {
   static LgfxEpdDriver instance(lilygoT5S3LgfxConfig());
+  return instance;
+}
+#elif FREEINK_DEVICE_PAPERDIY && !defined(FREEINK_LGFX_EPD_CONFIG)
+const LgfxEpdConfig& paperDiyLgfxConfig();
+PanelDriver& lgfxEpdDriver() {
+  static LgfxEpdDriver instance(paperDiyLgfxConfig());
   return instance;
 }
 #elif FREEINK_DEVICE_PAPERS3 && !defined(FREEINK_LGFX_EPD_CONFIG)
