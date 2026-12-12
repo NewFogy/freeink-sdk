@@ -188,6 +188,52 @@ void sideKeyFeedbackIgnoresAReleasedKey() {
   CHECK(!fb.pressStarted && !fb.holdReached && !fb.longReached);
 }
 
+// The owner can swap the two keys at run time (the screen was turned, or the keys are
+// wired the other way round than guessed). The swap trades which GPIO is "up".
+void swappedKeysTradePlaces() {
+  for (unsigned side : {1u, 2u}) {
+    InputManager input;
+    input.setKeysSwapped(true);
+    tick(input, 0, 0);
+    tick(input, 100, side);
+    tick(input, 200, 0);                                                             // a tap, released
+    const auto logical = side == 1 ? InputManager::BTN_DOWN : InputManager::BTN_UP;  // traded
+    CHECK(input.wasPressed(logical));
+    const auto other = side == 1 ? InputManager::BTN_UP : InputManager::BTN_DOWN;
+    CHECK(!input.wasPressed(other));
+  }
+}
+
+void swappedKeysKeepTheirHolds() {
+  InputManager input;
+  input.setKeysSwapped(true);
+  tick(input, 0, 0);
+  tick(input, 100, 1);  // the GPIO that is "up" unswapped is now the lower key
+  tick(input, 100 + 650, 1);
+  CHECK(input.wasPressed(InputManager::BTN_CONFIRM));  // a hold of the lower key is Confirm
+  tick(input, 1200, 0);
+  CHECK(input.wasReleased(InputManager::BTN_CONFIRM));
+}
+
+void swappingBackRestoresTheProfile() {
+  InputManager input;
+  input.setKeysSwapped(true);
+  input.setKeysSwapped(false);
+  tick(input, 0, 0);
+  tick(input, 100, 1);
+  tick(input, 200, 0);
+  CHECK(input.wasPressed(InputManager::BTN_UP));
+}
+
+void sideFeedbackFollowsTheSwapToo() {
+  // Feedback is about physical presses, so a swap changes nothing there.
+  InputManager input;
+  input.setKeysSwapped(true);
+  tick(input, 0, 0);
+  tick(input, 100, 2);
+  CHECK(input.takeSideKeyFeedback().pressStarted);
+}
+
 void everyUpdatePollsThePmic() {
   freeink::paperdiy::pollCalls = 0;
   InputManager input;
@@ -210,6 +256,10 @@ int main() {
   sideKeyFeedbackMarksAPress();
   sideKeyFeedbackKeepsMarksUntilTaken();
   sideKeyFeedbackIgnoresAReleasedKey();
+  swappedKeysTradePlaces();
+  swappedKeysKeepTheirHolds();
+  swappingBackRestoresTheProfile();
+  sideFeedbackFollowsTheSwapToo();
   everyUpdatePollsThePmic();
   std::puts("PaperDIY two-key input and PMIC power button passed");
   return 0;
