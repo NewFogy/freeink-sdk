@@ -73,11 +73,18 @@ class InputManager {
     bool holdReached = false;
     bool longReached = false;
   };
+#if FREEINK_DEVICE_PAPERDIY
   SideKeyFeedback takeSideKeyFeedback();
-  // True while the power button is held down (PaperDIY only).
+  // True while the power button is held down.
   bool isPowerButtonDown() const { return powerButtonDown; }
-  // True once when the power button has been held to the sleep mark (PaperDIY only).
+  // True once when the power button has been held to the sleep mark.
   bool takePowerHoldReached();
+#else
+  // Other builds do not track these and pay nothing for them.
+  SideKeyFeedback takeSideKeyFeedback() { return SideKeyFeedback(); }
+  bool isPowerButtonDown() const { return false; }
+  bool takePowerHoldReached() { return false; }
+#endif
 
   static constexpr uint8_t BTN_BACK = 0;
   static constexpr uint8_t BTN_CONFIRM = 1;
@@ -492,6 +499,7 @@ class InputManager {
   bool powerButtonClick = false;  // Retained through release; polling latency is not click duration.
   bool pollPmicPowerButton(unsigned long nowMs);
 #endif
+#if FREEINK_DEVICE_PAPERDIY
   bool powerButtonDown = false;
   bool powerHoldPending = false;
   SideKeyFeedback sideKeyFeedback;
@@ -499,6 +507,7 @@ class InputManager {
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS),
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS)};
   void trackSideKeyFeedback(bool up, bool down, unsigned long nowMs);
+#endif
 
   bool touchDataEnabled = false;         // I2C up, controller present
   bool touchWakeIrqUsable = false;       // INT held in a level mode (touchWakeIrqPin)
@@ -568,7 +577,7 @@ class InputManager {
   static constexpr unsigned long TWO_BUTTON_HOLD_MS = 650;
   // Home is a Back hold of GO_HOME_MS (1000, in the firmware's ReaderUtils) counted from
   // the moment Back starts, which is TWO_BUTTON_HOLD_MS into the physical press.
-  static constexpr unsigned long TWO_BUTTON_HOME_EXTRA_MS = 1000;
+  static constexpr unsigned long TWO_BUTTON_HOME_EXTRA_MS = 1000;  // PaperDIY key feedback only
 
   // Touch timing / protocol constants (ported from the Murphy M3 CHSC6x
   // driver).
