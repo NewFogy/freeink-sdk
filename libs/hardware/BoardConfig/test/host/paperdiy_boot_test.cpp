@@ -245,6 +245,27 @@ void doubleClickPowerOffFailureIsNotFatal() {
   CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
 }
 
+// A write that failed at boot is tried again later, so one bad transaction does not leave
+// the PM1's double-click power-off on for the whole session.
+void doubleClickPowerOffIsRetried() {
+  regs[pm1::REG_BTN_CFG_2] = 0xFE;
+  stuckWriteReg = pm1::REG_BTN_CFG_2;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_BTN_CFG_2] & pm1::BTN_DOUBLE_OFF_DISABLE) == 0);
+
+  stuckWriteReg = -1;                        // the bus recovers
+  board::pollPowerButton(hostMillis + 100);  // too soon after the failed try: nothing happens
+  CHECK((regs[pm1::REG_BTN_CFG_2] & pm1::BTN_DOUBLE_OFF_DISABLE) == 0);
+  hostMillis += board::BOOT_RETRY_MS + 100;
+  board::pollPowerButton(hostMillis);
+  CHECK(regs[pm1::REG_BTN_CFG_2] == 0xFF);
+
+  const unsigned busBefore = busOperations;
+  hostMillis += 5000;
+  board::pollPowerButton(hostMillis);     // done: no more tries
+  CHECK(busOperations == busBefore + 2);  // only the button level read (two transactions)
+}
+
 void doubleClickPowerOffIsDisabledWhenTheWriteWorks() {
   regs[pm1::REG_BTN_CFG_2] = 0xFE;  // other bits must survive
   CHECK(board::ensureBooted());
@@ -313,6 +334,7 @@ int main(int argc, char** argv) {
       {"power-button-broken-bus", powerButtonOnBrokenBus},
       {"double-off-not-fatal", doubleClickPowerOffFailureIsNotFatal},
       {"double-off-disabled", doubleClickPowerOffIsDisabledWhenTheWriteWorks},
+      {"double-off-retried", doubleClickPowerOffIsRetried},
       {"power-button-level", powerButtonLevel},
       {"status-led", statusLed},
       {"status-led-broken-bus", statusLedOnBrokenBus},

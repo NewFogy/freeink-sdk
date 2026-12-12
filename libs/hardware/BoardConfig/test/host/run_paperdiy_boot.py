@@ -10,7 +10,7 @@ hardware = here.parents[2]
 stubs = hardware / "BatteryMonitor/test/host/stubs"
 SCENARIOS = ("healthy", "epd-power", "lit-rail-stays-up", "retries-after-failure", "mid-sequence-failure",
              "wake-read-failure", "charging", "power-button", "power-button-clock-wrap",
-             "power-button-broken-bus", "power-button-rate", "power-button-at-start", "double-off-not-fatal", "double-off-disabled", "power-button-level", "status-led",
+             "power-button-broken-bus", "power-button-rate", "power-button-at-start", "double-off-not-fatal", "double-off-disabled", "double-off-retried", "power-button-level", "status-led",
              "status-led-broken-bus")
 
 with tempfile.TemporaryDirectory(prefix="paperdiy-boot-") as temporary:
