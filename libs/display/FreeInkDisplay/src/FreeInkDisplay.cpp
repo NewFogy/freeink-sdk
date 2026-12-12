@@ -1311,6 +1311,7 @@ void FreeInkDisplay::refreshVcom() {
 
 void FreeInkDisplay::setPanelRotation(uint8_t quarterTurns) {
   if (!_driver) return;
+  cancelGrayscalePass();  // a gray overlay in flight would go out under the new rotation
   DisplayPmLock pmLock;
   syncPendingAsync();
   _driver->setRotation(_bus, quarterTurns);

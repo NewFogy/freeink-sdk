@@ -46,9 +46,10 @@ M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` a
 Both the layout and the key order can be changed while the device runs. `PAPERDIY_FLIPPED` is
 only the default: the firmware's Screen orientation setting calls
 `FreeInkDisplay::setPanelRotation()` (the LovyanGFX driver turns the picture; the caller redraws
-everything) and `InputManager::setKeysSwapped()` (trades which side key is up). The build default
-(default 1, set in `BoardConfig.h`) turns the layout 180 degrees from the factory one: the panel rotation goes from 0 to 2 and the two keys trade places, so the key
-nearer the power button is always "up". Build with `-DPAPERDIY_FLIPPED=0` for the factory
+everything) and `InputManager::setKeysSwapped()` (trades which side key is up). The build default is
+`PAPERDIY_FLIPPED=1` (set in `BoardConfig.h`). It turns the layout 180 degrees from the factory
+one: the panel rotation goes from 0 to 2 and the two keys trade places, so the key nearer the
+power button is always "up". Build with `-DPAPERDIY_FLIPPED=0` for the factory
 layout. In either layout, a short press pages and a hold is back (up key) or confirm (down
 key). Which physical key is A or B follows the vendor demo and has not been confirmed
 against the printed key positions.
@@ -81,6 +82,8 @@ Shutdown is `m5pm1::requestShutdown()`.
 ## Pending hardware validation
 
 - Panel orientation (`LgfxEpdConfig.rotation`).
+- The run-time panel turn (`setPanelRotation`) on the real panel: no tearing, no ghosting, and the
+  firmware redraws every screen after it.
 - Which physical key is A and which is B.
 - That `CHG_EN` charges the cell over USB and the battery percentage matches.
 - Panel supply behavior: the rail stays on between refreshes, as in M5GFX, and
