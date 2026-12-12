@@ -43,8 +43,11 @@ M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` a
 | Power button | PM1 only | physical level sampled every 40 ms. A short press is a one-tick `BTN_POWER` click on release. A hold of 3 s is reported once (`takePowerHoldReached`). A press already down at boot is ignored. |
 | Status LED | PM1 `LED_EN` (PWR_CFG bit 4) | one red LED, on or off only (`setStatusLed`) |
 
-`PAPERDIY_FLIPPED` (default 1, set in `BoardConfig.h`) turns the layout 180 degrees from the
-factory one: the panel rotation goes from 0 to 2 and the two keys trade places, so the key
+Both the layout and the key order can be changed while the device runs. `PAPERDIY_FLIPPED` is
+only the default: the firmware's Screen orientation setting calls
+`FreeInkDisplay::setPanelRotation()` (the LovyanGFX driver turns the picture; the caller redraws
+everything) and `InputManager::setKeysSwapped()` (trades which side key is up). The build default
+(default 1, set in `BoardConfig.h`) turns the layout 180 degrees from the factory one: the panel rotation goes from 0 to 2 and the two keys trade places, so the key
 nearer the power button is always "up". Build with `-DPAPERDIY_FLIPPED=0` for the factory
 layout. In either layout, a short press pages and a hold is back (up key) or confirm (down
 key). Which physical key is A or B follows the vendor demo and has not been confirmed
