@@ -1,0 +1,240 @@
+// PaperDIY bring-up (PaperDiyBoard.h) against a model M5PM1.
+// The bring-up keeps its state in function statics, so each scenario is its own run.
+#include <Arduino.h>
+#include <PaperDiyBoard.h>
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#define CHECK(cond)                                                                       \
+  do {                                                                                    \
+    if (!(cond)) {                                                                        \
+      (void)std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
+      std::abort();                                                                       \
+    }                                                                                     \
+  } while (0)
+
+namespace {
+namespace pm1 = freeink::m5pm1;
+namespace board = freeink::paperdiy;
+
+constexpr uint8_t PM1_ADDR = 0x6E;
+
+std::array<uint8_t, 256> regs{};
+unsigned long nackUntil = 0;  // the PM1 NACKs everything until hostMillis reaches this
+int failWriteAt = 0;          // fail the Nth register write (counted from 1); 0 = never
+int writeCount = 0;
+int failReadsOfReg = -1;  // reads of this register fail; -1 = none
+unsigned busOperations = 0;
+}  // namespace
+
+bool hostI2cWrite(uint8_t addr, const std::vector<uint8_t>& bytes) {
+  ++busOperations;
+  if (addr != PM1_ADDR || hostMillis < nackUntil) return false;
+  if (bytes.size() < 2) return true;
+  if (++writeCount == failWriteAt) return false;
+  for (size_t i = 1; i < bytes.size(); ++i) regs[bytes[0] + i - 1] = bytes[i];
+  return true;
+}
+
+bool hostI2cRead(uint8_t addr, uint8_t reg, uint8_t* out, size_t length) {
+  ++busOperations;
+  if (addr != PM1_ADDR || hostMillis < nackUntil) return false;
+  if (reg == failReadsOfReg) return false;
+  for (size_t i = 0; i < length; ++i) out[i] = regs[reg + i];
+  if (reg == pm1::REG_BTN_STATUS) regs[reg] &= ~pm1::BTN_EVENT;  // the event bit is read-clear
+  return true;
+}
+
+namespace {
+constexpr uint8_t GPIO2 = board::EPD_PWR_PIN;
+constexpr uint8_t GPIO3 = board::CHG_STAT_PIN;
+
+void healthy() {
+  regs[pm1::REG_WAKE_SRC] = 0x20;
+  regs[pm1::REG_GPIO_FUNC0] = 0xFF;  // every GPIO starts on an alternate function
+  regs[pm1::REG_GPIO_MODE] = GPIO3;  // CHG_STAT starts as an output
+  regs[pm1::REG_GPIO_DRV] = 0xFF;    // open drain
+  regs[pm1::REG_BTN_CFG_1] = pm1::BTN_DOWNLOAD_LOCK;
+  regs[pm1::REG_I2C_CFG] = 0x1F;  // idle sleep enabled
+  regs[pm1::REG_WDT_CNT] = 0x10;  // watchdog armed
+
+  CHECK(board::ensureBooted());
+  CHECK(board::ensureBooted());  // idempotent
+
+  CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x20);
+  CHECK(regs[pm1::REG_WAKE_SRC] == 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);
+
+  CHECK((regs[pm1::REG_GPIO_FUNC0] & board::EPD_PWR_FUNC_MASK) == 0);
+  CHECK((regs[pm1::REG_GPIO_MODE] & GPIO2) != 0);  // EPD_PWR is an output
+  CHECK((regs[pm1::REG_GPIO_DRV] & GPIO2) == 0);   // push-pull
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) == 0);   // and stays low until the display asks
+
+  CHECK((regs[pm1::REG_GPIO_FUNC0] & board::CHG_STAT_FUNC_MASK) == 0);
+  CHECK((regs[pm1::REG_GPIO_MODE] & GPIO3) == 0);  // CHG_STAT is an input
+  CHECK((regs[pm1::REG_GPIO_PULL0] & board::CHG_STAT_PULL_MASK) == board::CHG_STAT_PULL_UP);
+
+  // Unrelated GPIOs keep their configuration.
+  CHECK((regs[pm1::REG_GPIO_FUNC0] & 0x0F) == 0x0F);
+  CHECK((regs[pm1::REG_GPIO_DRV] & ~GPIO2) == (0xFF & ~GPIO2));
+
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_SINGLE_RESET_DISABLE) != 0);
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_DOWNLOAD_LOCK) == 0);
+  CHECK(regs[pm1::REG_I2C_CFG] == 0 && regs[pm1::REG_WDT_CNT] == 0);
+}
+
+void epdPower() {
+  regs[pm1::REG_GPIO_OUT] = 0xA0;  // other outputs must survive
+  CHECK(board::setEpdPower(true));
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+  CHECK((regs[pm1::REG_GPIO_OUT] & ~GPIO2) == 0xA0);
+  CHECK(hostMillis >= board::EPD_POWER_SETTLE_MS);
+
+  const unsigned long before = hostMillis;
+  CHECK(board::setEpdPower(false));
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) == 0);
+  CHECK((regs[pm1::REG_GPIO_OUT] & ~GPIO2) == 0xA0);
+  CHECK(hostMillis == before);  // no settle delay when switching off
+
+  CHECK(board::enableEpdPower());
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+}
+
+void litRailStaysUp() {
+  regs[pm1::REG_GPIO_OUT] = GPIO2;  // a rail left up by an earlier boot stage
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+}
+
+void retriesAfterFailure() {
+  regs[pm1::REG_WAKE_SRC] = 0x04;
+  nackUntil = 600;
+  CHECK(!board::ensureBooted());
+  const unsigned busAfterFirstTry = busOperations;
+
+  // Calls inside the retry window must not hammer the bus.
+  hostMillis = 300;
+  CHECK(!board::ensureBooted());
+  CHECK(!board::setEpdPower(true));
+  CHECK(busOperations == busAfterFirstTry);
+
+  // Past the window, and with the PM1 answering again, bring-up succeeds.
+  hostMillis = board::BOOT_RETRY_MS + 100;
+  CHECK(board::ensureBooted());
+  CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x04);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);
+}
+
+void midSequenceFailureKeepsWakeSource() {
+  regs[pm1::REG_WAKE_SRC] = 0x20;
+  // Writes: I2C cfg, watchdog, wake clear, then the button config. Fail the button write.
+  failWriteAt = 4;
+  CHECK(!board::ensureBooted());
+  CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x20);
+  CHECK(regs[pm1::REG_WAKE_SRC] == 0);  // already cleared once captured
+
+  failWriteAt = 0;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  // The retry must not overwrite the captured source with the cleared register.
+  CHECK(board::bootWakeState().source == 0x20);
+}
+
+void wakeSourceReadFailureIsNotCleared() {
+  regs[pm1::REG_WAKE_SRC] = 0x20;
+  failReadsOfReg = pm1::REG_WAKE_SRC;
+  CHECK(!board::ensureBooted());
+  CHECK(!board::bootWakeState().valid);
+  CHECK(regs[pm1::REG_WAKE_SRC] == 0x20);  // never cleared unseen
+
+  failReadsOfReg = -1;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x20);
+}
+
+void charging() {
+  bool value = false;
+  regs[pm1::REG_GPIO_IN] = 0x00;  // CHG_STAT low
+  CHECK(board::readCharging(&value) && value);
+  regs[pm1::REG_GPIO_IN] = GPIO3;  // CHG_STAT high
+  CHECK(board::readCharging(&value) && !value);
+  regs[pm1::REG_GPIO_IN] = static_cast<uint8_t>(~GPIO3);  // other inputs high, CHG_STAT low
+  CHECK(board::readCharging(&value) && value);
+  CHECK(!board::readCharging(nullptr));
+
+  // A bus error is "unknown", never "not charging".
+  value = true;
+  failReadsOfReg = pm1::REG_GPIO_IN;
+  CHECK(!board::readCharging(&value));
+  CHECK(value);  // the caller's value is untouched
+}
+
+void powerButton() {
+  // The first poll is immediate; later ones wait the poll interval.
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  CHECK(board::pollPowerButtonClicked(1000));
+  CHECK(!board::pollPowerButtonClicked(1000 + 10));  // event bit was read-clear
+
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  const unsigned busBefore = busOperations;
+  CHECK(!board::pollPowerButtonClicked(1000 + board::BUTTON_POLL_MS - 1));  // rate limited
+  CHECK(busOperations == busBefore);
+  CHECK(board::pollPowerButtonClicked(1000 + board::BUTTON_POLL_MS));  // the latched click is delivered
+  CHECK(!board::pollPowerButtonClicked(1000 + 2 * board::BUTTON_POLL_MS));
+
+  // Held-down physical level without an event is not a click.
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_PRESSED;
+  CHECK(!board::pollPowerButtonClicked(1000 + 3 * board::BUTTON_POLL_MS));
+}
+
+void powerButtonWrapsClock() {
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  const unsigned long nearWrap = static_cast<unsigned long>(-100);
+  CHECK(board::pollPowerButtonClicked(nearWrap));
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  CHECK(board::pollPowerButtonClicked(nearWrap + board::BUTTON_POLL_MS));  // wrapped past zero
+}
+
+void powerButtonOnBrokenBus() {
+  nackUntil = static_cast<unsigned long>(-1);
+  CHECK(!board::pollPowerButtonClicked(5000));
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    (void)std::fprintf(stderr, "usage: %s <scenario>\n", argv[0]);
+    return 2;
+  }
+  const char* scenario = argv[1];
+  struct Entry {
+    const char* name;
+    void (*run)();
+  };
+  const Entry entries[] = {
+      {"healthy", healthy},
+      {"epd-power", epdPower},
+      {"lit-rail-stays-up", litRailStaysUp},
+      {"retries-after-failure", retriesAfterFailure},
+      {"mid-sequence-failure", midSequenceFailureKeepsWakeSource},
+      {"wake-read-failure", wakeSourceReadFailureIsNotCleared},
+      {"charging", charging},
+      {"power-button", powerButton},
+      {"power-button-clock-wrap", powerButtonWrapsClock},
+      {"power-button-broken-bus", powerButtonOnBrokenBus},
+  };
+  for (const Entry& entry : entries) {
+    if (!std::strcmp(scenario, entry.name)) {
+      entry.run();
+      (void)std::printf("ok: %s\n", entry.name);
+      return 0;
+    }
+  }
+  (void)std::fprintf(stderr, "unknown scenario: %s\n", scenario);
+  return 2;
+}

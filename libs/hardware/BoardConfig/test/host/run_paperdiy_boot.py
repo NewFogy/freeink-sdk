@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""PaperDIY bring-up (PaperDiyBoard.h) against a model M5PM1, built with sanitizers."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+
+here = Path(__file__).resolve().parent
+hardware = here.parents[2]
+stubs = hardware / "BatteryMonitor/test/host/stubs"
+SCENARIOS = ("healthy", "epd-power", "lit-rail-stays-up", "retries-after-failure", "mid-sequence-failure",
+             "wake-read-failure", "charging", "power-button", "power-button-clock-wrap",
+             "power-button-broken-bus")
+
+with tempfile.TemporaryDirectory(prefix="paperdiy-boot-") as temporary:
+    exe = Path(temporary) / "paperdiy_boot"
+    args = [os.environ.get("CXX", "c++"), "-std=c++20", "-O0", "-g", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-DFREEINK_DEVICE_PAPERDIY=1",
+            "-I", str(stubs), "-I", str(hardware / "BoardConfig/include")]
+    subprocess.run([*args, str(here / "paperdiy_boot_test.cpp"), "-o", str(exe)], check=True)
+    for scenario in SCENARIOS:
+        subprocess.run([str(exe), scenario], check=True)
