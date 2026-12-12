@@ -30,6 +30,7 @@ for the full device list.
 - [Xteink X4 Classic](xteink-x4c-support.md)
 - [EEGO A4](eego-a4-support.md)
 - [LilyGo T5 S3](lilygo-t5s3-support.md)
+- [M5Stack PaperDIY](m5stack-paperdiy-support.md)
 - [M5Stack PaperS3](m5stack-papers3-support.md)
 - [Metalio E-Ink 4](metalio-eink4-support.md)
 - [OnePage ESP32-C61](onepage-c61-support.md)

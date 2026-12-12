@@ -1,0 +1,87 @@
+# M5Stack PaperDIY (K159)
+
+The PaperDIY is an ESP32-S3-WROOM-1 N16R8 board (16 MB flash, 8 MB octal PSRAM)
+with the same **ED047TC1 960×540 16-gray** parallel panel as the
+[PaperS3](m5stack-papers3-support.md). M5Stack lists no touch, RTC, IMU, speaker or
+microphone (the RTC is not yet confirmed on the schematic). Input is two side keys
+plus a power button that only the M5PM1 power chip sees. The battery is 140 mAh and
+M5Stack quotes about 41 mA typical draw, peaking at 161 mA.
+
+Pin sources: M5GFX `board_M5PaperDIY` autodetect and M5Unified's board tables.
+`libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py` compares them with
+this profile at a pinned release, so a pin M5Stack corrects shows up as a test
+failure.
+
+## Display
+
+`LgfxEpdDriver` (`FREEINK_DRIVER_LGFX_EPD`) with the config from
+`freeink::paperDiyLgfxConfig()` (`libs/hardware/BoardPaperDIY`). The parallel bus
+pins are the PaperS3's. Three things differ:
+
+- **Panel supply.** EPD_PWR is the M5PM1's GPIO2, not an ESP pin. The config's
+  `prepare` hook raises it (`paperdiy::enableEpdPower()`). The boost converter
+  (GPIO46) and the panel signals are sequenced by the bus itself.
+- **No output-enable pin.** The config passes "none". Earlier ports drove GPIO45
+  as OE; it is MCLK on the I2S expansion connector, and M5GFX stopped driving it.
+- **PM1 setup first.** `PaperDiyBoard.h::ensureBooted()` configures the PM1 before
+  the first draw. The display, input and battery code all call it.
+
+Bus speed is 16 MHz with line padding 8. `rotation` is 0, the SDK's native
+landscape convention. M5GFX ships the device portrait (`offset_rotation=3`), so
+confirm the orientation on hardware.
+
+M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` and
+`-DBOARD_HAS_PSRAM`, and pins M5GFX 0.3.1 or newer.
+
+## Inputs and power
+
+| Control | Wiring | Behavior |
+|---|---|---|
+| Key A | GPIO4, active low | `up`: short press = previous page, hold = back |
+| Key B | GPIO3, active low | `down`: short press = next page, hold = confirm |
+| Both keys | | hold = power |
+| Power button | PM1 only | polled every 250 ms into `BTN_POWER` as a one-tick click |
+
+Which physical key is A or B follows the vendor demo and has not been confirmed
+against the printed key positions.
+
+`ensureBooted()` takes the power button over (the PM1's single-click reset is
+disabled so clicks reach the firmware; its hardware long-hold download escape is
+kept), sets `CHG_EN` (the PM1 clears it on every reset and only charges while it is
+set), and configures the two PM1 GPIOs below. A failed bring-up is retried after one
+second rather than cached.
+
+| PM1 pin | Use |
+|---|---|
+| GPIO2 | EPD_PWR output, push-pull. The level is left alone at boot. |
+| GPIO3 | Charger status input with pull-up, low = charging |
+
+Shutdown is `m5pm1::requestShutdown()`.
+
+## Other peripherals
+
+- **PM1** on the internal bus, SDA41 / SCL42 (`M5Pm1.h`). `BatteryMonitor`'s PM1
+  backend reads battery voltage and power source. Charging comes from the real
+  charger status pin, not from "cable present".
+- **microSD** over SPI: SCK39, MISO40, MOSI38, CS47. Card detect (GPIO48) is not
+  used. There is no SD power gate.
+- **Not supported:** touch, RTC, IMU, buzzer, frontlight, status LED. The two
+  12-pin FPC expansion connectors (I2S and SPI) are not configured.
+
+## Pending hardware validation
+
+- Panel orientation (`LgfxEpdConfig.rotation`).
+- Which physical key is A and which is B.
+- That `CHG_EN` charges the cell over USB and the battery percentage matches.
+- Panel supply behavior: the rail stays on between refreshes, as in M5GFX, and
+  drops only through `paperdiy::setEpdPower(false)` or a PM1 shutdown.
+- Refresh timing and ghosting with the stock waveforms.
+
+## Tests
+
+```sh
+python3 libs/hardware/BoardConfig/test/host/run_paperdiy_boot.py
+sh libs/hardware/InputManager/test/host/run_paperdiy.sh
+sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
+REQUIRE_M5_SOURCES=1 python3 -m unittest libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py
+```

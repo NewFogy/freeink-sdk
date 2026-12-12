@@ -26,6 +26,26 @@ wait, whichever manager starts first. A failed setup must stay cached, so no rai
 in use is switched off later, and the power button must keep working. A failed
 expander read or mode write must not leave the touch controller in reset.
 
+## PaperDIY bring-up
+
+```sh
+python3 libs/hardware/BoardConfig/test/host/run_paperdiy_boot.py
+sh libs/hardware/InputManager/test/host/run_paperdiy.sh
+sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
+REQUIRE_M5_SOURCES=1 python3 -m unittest libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py
+```
+
+The boot suite runs `PaperDiyBoard.h` against a model M5PM1 with address-sanitizer
+and UBSan: register setup, a panel rail that is already up, retry after a failed
+or half-finished bring-up, charger polarity, and the power-button poll. The input
+suite checks the two keys, the long-press and chord actions, and the PM1 click. The
+config suite checks the display wiring, the profile and the PM1 power hook.
+
+The parity test compares the pins with M5GFX and M5Unified at a pinned release. It
+downloads them unless `M5GFX_DIR` and `M5UNIFIED_DIR` point at local checkouts, and
+fails without them when `REQUIRE_M5_SOURCES=1`. These are model checks: panel
+timing, orientation, charging and battery readout still need a device.
+
 ## UI, books, credentials, and input
 
 ```sh
