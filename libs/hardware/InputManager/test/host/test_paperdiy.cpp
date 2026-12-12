@@ -18,11 +18,11 @@ constexpr int KEY_A = 4;  // up, short press = previous page
 constexpr int KEY_B = 3;  // down, short press = next page
 
 // sides: bit 0 = key A held, bit 1 = key B held. Keys are active low.
-void tick(InputManager& input, unsigned long now, unsigned sides, bool click = false) {
+void tick(InputManager& input, unsigned long now, unsigned sides, bool powerDown = false) {
   fakeNow = now;
   gpioLevels[KEY_A] = sides & 1 ? LOW : HIGH;
   gpioLevels[KEY_B] = sides & 2 ? LOW : HIGH;
-  freeink::paperdiy::powerButtonClicked = click;
+  freeink::paperdiy::powerButtonLevel = powerDown;
   input.update();
 }
 
@@ -88,28 +88,98 @@ void bothKeysHeldIsPower() {
   CHECK(!input.wasPressed(InputManager::BTN_UP) && !input.wasPressed(InputManager::BTN_DOWN));
 }
 
-void pmicClickIsAOneTickPowerPress() {
+void powerClickIsAOneTickPowerPress() {
   InputManager input;
   tick(input, 0, 0);
   tick(input, 100, 0, true);
+  CHECK(!input.wasPressed(InputManager::BTN_POWER));  // a click is known only on release
+  CHECK(input.isPowerButtonDown());
+  tick(input, 200, 0, false);
   CHECK(input.wasPressed(InputManager::BTN_POWER));
   CHECK(input.getPowerButtonHeldTime() == 0);  // a pulse has no hold duration
-  fakeNow = 700;
-  CHECK(input.getPowerButtonHeldTime() == 0);
-  tick(input, 700, 0);
+  CHECK(!input.isPowerButtonDown());
+  tick(input, 300, 0);
   CHECK(input.wasReleased(InputManager::BTN_POWER));
   CHECK(!input.isPressed(InputManager::BTN_POWER));
-  tick(input, 701, 0);
+  tick(input, 301, 0);
   CHECK(!input.wasReleased(InputManager::BTN_POWER));
 }
 
-void pmicClickDuringAKeyHoldDoesNotBecomeAHold() {
+void powerClickDuringAKeyHoldDoesNotBecomeAHold() {
   InputManager input;
   tick(input, 0, 1);
-  tick(input, 1000, 1, true);  // the click arrives long after key A went down
+  tick(input, 1000, 1, true);
+  tick(input, 1100, 1, false);  // the click arrives long after key A went down
   CHECK(input.wasPressed(InputManager::BTN_POWER));
   CHECK(input.getPowerButtonHeldTime() == 0);
   CHECK(input.isPressed(InputManager::BTN_BACK));
+}
+
+void powerHoldIsReportedOnceAndIsNotAClick() {
+  InputManager input;
+  tick(input, 0, 0);
+  tick(input, 100, 0, true);
+  CHECK(!input.takePowerHoldReached());
+  tick(input, 100 + freeink::POWER_HOLD_MS - 1, 0, true);
+  CHECK(!input.takePowerHoldReached());
+  tick(input, 100 + freeink::POWER_HOLD_MS, 0, true);
+  CHECK(input.isPowerButtonDown());
+  CHECK(input.takePowerHoldReached());
+  CHECK(!input.takePowerHoldReached());  // taken once
+  tick(input, 100 + freeink::POWER_HOLD_MS + 500, 0, false);
+  CHECK(!input.wasPressed(InputManager::BTN_POWER));  // letting go after a hold is not a click
+  CHECK(!input.isPowerButtonDown());
+}
+
+void aPowerPressHeldFromBootIsIgnored() {
+  InputManager input;
+  tick(input, 0, 0, true);  // still down from the click that turned the board on
+  CHECK(!input.isPowerButtonDown());
+  tick(input, 3500, 0, true);
+  CHECK(!input.takePowerHoldReached());
+  tick(input, 3600, 0, false);
+  CHECK(!input.wasPressed(InputManager::BTN_POWER));
+}
+
+void sideKeyFeedbackMarksAPress() {
+  InputManager input;
+  tick(input, 0, 0);
+  CHECK(!input.takeSideKeyFeedback().pressStarted);
+  tick(input, 100, 1);
+  auto fb = input.takeSideKeyFeedback();
+  CHECK(fb.pressStarted && !fb.holdReached && !fb.longReached);
+  CHECK(!input.takeSideKeyFeedback().pressStarted);  // consumed
+  tick(input, 100 + 649, 1);
+  CHECK(!input.takeSideKeyFeedback().holdReached);
+  tick(input, 100 + 650, 1);
+  fb = input.takeSideKeyFeedback();
+  CHECK(fb.holdReached && !fb.longReached);
+  tick(input, 100 + 1649, 1);
+  CHECK(!input.takeSideKeyFeedback().longReached);
+  tick(input, 100 + 1650, 1);  // the activities' Home hold counts from the 650 ms Back edge
+  fb = input.takeSideKeyFeedback();
+  CHECK(fb.longReached && !fb.holdReached);
+}
+
+void sideKeyFeedbackKeepsMarksUntilTaken() {
+  InputManager input;
+  tick(input, 0, 0);
+  tick(input, 100, 2);
+  tick(input, 100 + 650, 2);
+  tick(input, 100 + 1650, 2);  // two marks pass before the caller looks
+  const auto fb = input.takeSideKeyFeedback();
+  CHECK(fb.pressStarted && fb.holdReached && fb.longReached);
+}
+
+void sideKeyFeedbackIgnoresAReleasedKey() {
+  InputManager input;
+  tick(input, 0, 0);
+  tick(input, 100, 1);
+  tick(input, 300, 0);  // a tap
+  input.takeSideKeyFeedback();
+  tick(input, 2000, 0);
+  const auto fb = input.takeSideKeyFeedback();
+  CHECK(!fb.pressStarted && !fb.holdReached && !fb.longReached);
 }
 
 void everyUpdatePollsThePmic() {
@@ -127,8 +197,13 @@ int main() {
   shortPressesPage();
   longPressesAreBackAndConfirm();
   bothKeysHeldIsPower();
-  pmicClickIsAOneTickPowerPress();
-  pmicClickDuringAKeyHoldDoesNotBecomeAHold();
+  powerClickIsAOneTickPowerPress();
+  powerClickDuringAKeyHoldDoesNotBecomeAHold();
+  powerHoldIsReportedOnceAndIsNotAClick();
+  aPowerPressHeldFromBootIsIgnored();
+  sideKeyFeedbackMarksAPress();
+  sideKeyFeedbackKeepsMarksUntilTaken();
+  sideKeyFeedbackIgnoresAReleasedKey();
   everyUpdatePollsThePmic();
   std::puts("PaperDIY two-key input and PMIC power button passed");
   return 0;

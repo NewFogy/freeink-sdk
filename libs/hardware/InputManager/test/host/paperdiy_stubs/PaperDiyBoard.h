@@ -1,8 +1,11 @@
 #pragma once
 
-// Test double for the PM1 bring-up: records calls and lets a test inject clicks.
+// Test double for the PM1 bring-up: records calls and lets a test hold the power button.
+// The click and hold logic is the real tracker; only the PM1 read is faked.
+#include <PowerButtonTracker.h>
+
 namespace freeink::paperdiy {
-inline bool powerButtonClicked = false;
+inline bool powerButtonLevel = false;  // true = the power button is held down
 inline int bootCalls = 0;
 inline int pollCalls = 0;
 inline unsigned long lastPollMs = 0;
@@ -12,11 +15,10 @@ inline bool ensureBooted() {
   return true;
 }
 
-inline bool pollPowerButtonClicked(unsigned long nowMs) {
+inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
+  static PowerButtonTracker tracker;
   ++pollCalls;
   lastPollMs = nowMs;
-  const bool clicked = powerButtonClicked;
-  powerButtonClicked = false;
-  return clicked;
+  return tracker.update(nowMs, powerButtonLevel, true);
 }
 }  // namespace freeink::paperdiy
