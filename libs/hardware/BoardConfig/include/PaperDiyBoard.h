@@ -14,6 +14,7 @@
 #include <Arduino.h>
 
 #include "M5Pm1.h"
+#include "PowerButtonTracker.h"
 
 namespace freeink {
 namespace paperdiy {
@@ -25,8 +26,8 @@ constexpr uint8_t CHG_STAT_FUNC_MASK = 0xC0;  // GPIO3 function field
 constexpr uint8_t CHG_STAT_PULL_MASK = 0xC0;  // GPIO3 field in REG_GPIO_PULL0
 constexpr uint8_t CHG_STAT_PULL_UP = 0x40;
 
-constexpr unsigned long BOOT_RETRY_MS = 1000;  // a failed bring-up is retried, but not on every call
-constexpr unsigned long BUTTON_POLL_MS = 250;  // each PM1 read costs paced I2C transactions
+constexpr unsigned long BOOT_RETRY_MS = 1000;   // a failed bring-up is retried, but not on every call
+constexpr unsigned long BUTTON_SAMPLE_MS = 40;  // each PM1 read costs paced I2C transactions; a tap lasts longer
 constexpr unsigned long EPD_POWER_SETTLE_MS = 10;
 
 // Wake source the PM1 latched before the firmware cleared it. Read once so the
@@ -95,19 +96,6 @@ inline bool readCharging(bool* charging) {
   return true;
 }
 
-// True once per power-button click. The event bit is read-clear in the PM1, so a
-// click that lands between polls is still reported on the next one.
-inline bool pollPowerButtonClicked(unsigned long nowMs) {
-  static bool polled = false;
-  static unsigned long lastPollMs = 0;
-  if (polled && nowMs - lastPollMs < BUTTON_POLL_MS) return false;
-  polled = true;
-  lastPollMs = nowMs;
-  if (!ensureBooted()) return false;
-  uint8_t status = 0;
-  return m5pm1::readButtonStatus(&status) && (status & m5pm1::BTN_EVENT) != 0;
-}
-
 // Physical level of the power button (true = held down). Returns false when the PM1
 // could not be read, so a bus error is never taken for "released".
 inline bool readPowerButtonPressed(bool* pressed) {
@@ -122,6 +110,25 @@ inline bool readPowerButtonPressed(bool* pressed) {
 inline bool setStatusLed(bool on) {
   if (!ensureBooted()) return false;
   return m5pm1::updateRegChecked(m5pm1::REG_PWR_CFG, on ? 0 : m5pm1::LED_EN, on ? m5pm1::LED_EN : 0);
+}
+
+// Samples the power button level at most every BUTTON_SAMPLE_MS and turns it into
+// click and hold events. Between samples it reports only whether the button is down.
+// The PM1 click event bit is not used: the held level gives clicks and holds alike.
+inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
+  static PowerButtonTracker tracker;
+  static bool sampled = false;
+  static unsigned long lastSampleMs = 0;
+  if (sampled && nowMs - lastSampleMs < BUTTON_SAMPLE_MS) {
+    PowerButtonEvents idle;
+    idle.down = tracker.down();
+    return idle;
+  }
+  sampled = true;
+  lastSampleMs = nowMs;
+  bool pressed = false;
+  const bool ok = readPowerButtonPressed(&pressed);
+  return tracker.update(nowMs, pressed, ok);
 }
 
 }  // namespace paperdiy

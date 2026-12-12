@@ -204,6 +204,10 @@ void powerButtonIsRateLimited() {
   CHECK(busOperations == busBefore);
   CHECK(!early.pressStarted && !early.clicked);
   CHECK(sample(1000 + board::BUTTON_SAMPLE_MS, true).pressStarted);  // the next poll sees it
+  // Between samples the answer is still "held", so the caller's LED stays on.
+  CHECK(sample(1000 + board::BUTTON_SAMPLE_MS + 5, true).down);
+  CHECK(sample(1000 + 2 * board::BUTTON_SAMPLE_MS, false).clicked);
+  CHECK(!sample(1000 + 2 * board::BUTTON_SAMPLE_MS + 5, true).down);  // released, and not re-read yet
 }
 
 void powerButtonPressedAtStartIsIgnored() {
