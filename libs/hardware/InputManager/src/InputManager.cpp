@@ -638,9 +638,7 @@ void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
   const bool up = isDigitalPressed(BoardConfig::ACTIVE.input.up);
   const bool down = isDigitalPressed(BoardConfig::ACTIVE.input.down);
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
-#if FREEINK_DEVICE_PAPERDIY
   trackSideKeyFeedback(up, down, currentTime);
-#endif
   uint8_t auxiliaryState = serviceTouch();
   if (s_buttonHook) auxiliaryState |= s_buttonHook();
 #if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY

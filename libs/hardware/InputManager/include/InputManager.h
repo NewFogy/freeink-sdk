@@ -507,6 +507,8 @@ class InputManager {
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS),
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS)};
   void trackSideKeyFeedback(bool up, bool down, unsigned long nowMs);
+#else
+  void trackSideKeyFeedback(bool, bool, unsigned long) {}
 #endif
 
   bool touchDataEnabled = false;         // I2C up, controller present
