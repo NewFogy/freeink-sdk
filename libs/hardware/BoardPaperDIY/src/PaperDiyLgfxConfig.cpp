@@ -1,3 +1,4 @@
+#include <BoardConfig.h>
 #include <BoardPaperDIY.h>
 #include <PaperDiyBoard.h>
 
@@ -28,8 +29,9 @@ const LgfxEpdConfig& paperDiyLgfxConfig() {
       16000000,  // busHz: M5GFX's bus_speed for this board
       8,         // linePadding: M5GFX's line_padding for this board
       // rotation 0 is the SDK's native-landscape convention (960x540). M5GFX ships
-      // the device portrait (offset_rotation=3); confirm on hardware.
-      0,
+      // the device portrait (offset_rotation=3); confirm on hardware. The flipped layout
+      // turns the panel a further 180 degrees (two quarter turns).
+      PAPERDIY_FLIPPED ? 2 : 0,
       {&prepareEpdPower, nullptr, nullptr},
   };
   return config;

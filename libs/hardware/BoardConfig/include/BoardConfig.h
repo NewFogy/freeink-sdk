@@ -1589,6 +1589,18 @@ constexpr BoardProfile M5PAPER_S3 = {
 // ships the device portrait via offset_rotation=3; this profile keeps the SDK's
 // native-landscape convention with rotation 0 in the LgfxEpdConfig) and which
 // physical key is KEY1/KEY2 (up = GPIO4, down = GPIO3, as in the vendor demo).
+//
+// PAPERDIY_FLIPPED turns the whole layout 180 degrees from the factory one, so the
+// power button sits at the top and the side keys on the right. The screen
+// (LgfxEpdConfig.rotation) and the two keys turn together: the key that is now on top
+// is the "up" key. Build with -DPAPERDIY_FLIPPED=0 for the factory layout.
+#ifndef PAPERDIY_FLIPPED
+#define PAPERDIY_FLIPPED 1
+#endif
+constexpr int PAPERDIY_KEY_A = 4;  // vendor demo KEY1, up in the factory layout
+constexpr int PAPERDIY_KEY_B = 3;  // vendor demo KEY2, down in the factory layout
+constexpr int PAPERDIY_KEY_UP = PAPERDIY_FLIPPED ? PAPERDIY_KEY_B : PAPERDIY_KEY_A;
+constexpr int PAPERDIY_KEY_DOWN = PAPERDIY_FLIPPED ? PAPERDIY_KEY_A : PAPERDIY_KEY_B;
 constexpr BoardProfile PAPER_DIY = {
     Board::PaperDiy,
     "m5stack_paperdiy",
@@ -1600,7 +1612,8 @@ constexpr BoardProfile PAPER_DIY = {
      PIN_UNASSIGNED},                            // no SPI display pins: parallel bus lives in LgfxEpdConfig
     0,                                           // displaySpiHz n/a (external bus)
     {39, 40, 38, 47, PIN_UNASSIGNED, false, 0},  // SD over SPI: SCLK39 MISO40 MOSI38 CS47, no power gate
-    {PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, 4, 3, PIN_UNASSIGNED, false},
+    {PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PIN_UNASSIGNED, PAPERDIY_KEY_UP, PAPERDIY_KEY_DOWN, PIN_UNASSIGNED,
+     false},
     PIN_UNASSIGNED,  // batteryAdc: level comes from the PM1
     PIN_UNASSIGNED,  // batteryChargeStatus: PM1 GPIO3 (BatteryMonitor PM1 backend)
     1.0f,            // batteryDividerMultiplier n/a
