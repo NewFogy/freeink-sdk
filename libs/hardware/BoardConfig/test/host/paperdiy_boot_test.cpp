@@ -84,6 +84,8 @@ void healthy() {
 
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_SINGLE_RESET_DISABLE) != 0);
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_DOWNLOAD_LOCK) == 0);
+  // A fast double press must reach the firmware as two clicks, not cut the power.
+  CHECK((regs[pm1::REG_BTN_CFG_2] & pm1::BTN_DOUBLE_OFF_DISABLE) != 0);
   CHECK(regs[pm1::REG_I2C_CFG] == 0 && regs[pm1::REG_WDT_CNT] == 0);
 }
 
@@ -204,6 +206,53 @@ void powerButtonOnBrokenBus() {
   nackUntil = static_cast<unsigned long>(-1);
   CHECK(!board::pollPowerButtonClicked(5000));
 }
+
+void doubleClickPowerOffStaysDisabledAfterRetry() {
+  regs[pm1::REG_WAKE_SRC] = 0x20;
+  regs[pm1::REG_BTN_CFG_2] = 0xFE;  // other bits must survive
+  failWriteAt = 5;                  // the write that turns the double-click shutdown off
+  CHECK(!board::ensureBooted());
+  failWriteAt = 0;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  CHECK(regs[pm1::REG_BTN_CFG_2] == 0xFF);
+}
+
+void powerButtonLevel() {
+  bool pressed = false;
+  regs[pm1::REG_BTN_STATUS] = 0;
+  CHECK(board::readPowerButtonPressed(&pressed) && !pressed);
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_PRESSED;
+  CHECK(board::readPowerButtonPressed(&pressed) && pressed);
+  // A pending click event on top of a held level still reads as held.
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_PRESSED | pm1::BTN_EVENT;
+  CHECK(board::readPowerButtonPressed(&pressed) && pressed);
+  // An event with the key already released reads as released.
+  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  CHECK(board::readPowerButtonPressed(&pressed) && !pressed);
+  CHECK(!board::readPowerButtonPressed(nullptr));
+
+  // A bus error is "unknown", never "released".
+  pressed = true;
+  failReadsOfReg = pm1::REG_BTN_STATUS;
+  CHECK(!board::readPowerButtonPressed(&pressed));
+  CHECK(pressed);
+}
+
+void statusLed() {
+  regs[pm1::REG_PWR_CFG] = 0x0F;  // charger, DCDC, LDO and boost on
+  CHECK(board::setStatusLed(true));
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::LED_EN) != 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & 0x0F) == 0x0F);  // other rails untouched
+  CHECK(board::setStatusLed(false));
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::LED_EN) == 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & 0x0F) == 0x0F);
+}
+
+void statusLedOnBrokenBus() {
+  nackUntil = static_cast<unsigned long>(-1);
+  CHECK(!board::setStatusLed(true));
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -227,6 +276,10 @@ int main(int argc, char** argv) {
       {"power-button", powerButton},
       {"power-button-clock-wrap", powerButtonWrapsClock},
       {"power-button-broken-bus", powerButtonOnBrokenBus},
+      {"double-off-retry", doubleClickPowerOffStaysDisabledAfterRetry},
+      {"power-button-level", powerButtonLevel},
+      {"status-led", statusLed},
+      {"status-led-broken-bus", statusLedOnBrokenBus},
   };
   for (const Entry& entry : entries) {
     if (!std::strcmp(scenario, entry.name)) {
