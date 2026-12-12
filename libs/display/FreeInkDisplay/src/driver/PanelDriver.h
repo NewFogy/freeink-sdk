@@ -56,6 +56,13 @@ class PanelDriver {
   // takes several seconds and disturbs the image, so the caller redraws the
   // screen afterwards (the sleep image is drawn after it).
   virtual void refreshVcom(EpdBus& bus) { (void)bus; }
+  // Turns the picture on a panel that can do it itself, in quarter turns (2 = upside
+  // down), without restarting. The caller redraws the whole screen afterwards. Most
+  // panels cannot, and ignore it.
+  virtual void setRotation(EpdBus& bus, uint8_t quarterTurns) {
+    (void)bus;
+    (void)quarterTurns;
+  }
   // How light the four image gray levels (black, dark, light, white) look on
   // the panel, 0 = black to 255 = white, as measured with a gray chart. Image
   // dithering quantizes to these. Unmeasured panels report even spacing.

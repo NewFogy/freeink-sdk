@@ -1309,6 +1309,13 @@ void FreeInkDisplay::refreshVcom() {
   _driver->refreshVcom(_bus);
 }
 
+void FreeInkDisplay::setPanelRotation(uint8_t quarterTurns) {
+  if (!_driver) return;
+  DisplayPmLock pmLock;
+  syncPendingAsync();
+  _driver->setRotation(_bus, quarterTurns);
+}
+
 void FreeInkDisplay::deepSleep() {
   cancelGrayscalePass();
   DisplayPmLock pmLock;

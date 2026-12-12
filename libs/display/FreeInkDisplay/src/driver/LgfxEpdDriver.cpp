@@ -298,6 +298,15 @@ void LgfxEpdDriver::begin(EpdBus& bus) {
 #endif
 }
 
+void LgfxEpdDriver::setRotation(EpdBus& bus, uint8_t quarterTurns) {
+  (void)bus;
+#if FREEINK_DRIVER_LGFX_EPD
+  g_dev.setRotation(quarterTurns);
+#else
+  (void)quarterTurns;
+#endif
+}
+
 void LgfxEpdDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   (void)bus;
   (void)prev;
