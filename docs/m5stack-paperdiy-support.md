@@ -37,20 +37,26 @@ M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` a
 
 | Control | Wiring | Behavior |
 |---|---|---|
-| Key A | GPIO4, active low | `up`: short press = previous page, hold = back |
-| Key B | GPIO3, active low | `down`: short press = next page, hold = confirm |
-| Both keys | | hold = power |
+| Key A | GPIO4, active low | factory layout: `up`. Flipped layout (the default): `down` |
+| Key B | GPIO3, active low | factory layout: `down`. Flipped layout (the default): `up` |
+| Both keys | | held 0.65 s = a power hold (the first version's spare sleep route; the firmware's lock hides it while locked) |
 | Power button | PM1 only | physical level sampled every 40 ms. A short press is a one-tick `BTN_POWER` click on release. A hold of 3 s is reported once (`takePowerHoldReached`). A press already down at boot is ignored. |
 | Status LED | PM1 `LED_EN` (PWR_CFG bit 4) | one red LED, on or off only (`setStatusLed`) |
 
-Which physical key is A or B follows the vendor demo and has not been confirmed
+`PAPERDIY_FLIPPED` (default 1, set in `BoardConfig.h`) turns the layout 180 degrees from the
+factory one: the panel rotation goes from 0 to 2 and the two keys trade places, so the key
+nearer the power button is always "up". Build with `-DPAPERDIY_FLIPPED=0` for the factory
+layout. In either layout, a short press pages and a hold is back (up key) or confirm (down
+key). Which physical key is A or B follows the vendor demo and has not been confirmed
 against the printed key positions.
 
-`ensureBooted()` takes the power button over (the PM1's single-click reset is
-disabled so clicks reach the firmware, and its double-click power-off is disabled so two quick presses reach the firmware as two clicks; its hardware long-hold download escape is
-kept), sets `CHG_EN` (the PM1 clears it on every reset and only charges while it is
+`ensureBooted()` takes the power button over: the PM1's single-click reset is disabled so
+clicks reach the firmware, and its hardware long-hold download escape is kept. It sets
+`CHG_EN` (the PM1 clears it on every reset and only charges while it is
 set), and configures the two PM1 GPIOs below. A failed bring-up is retried after one
-second rather than cached.
+second rather than cached. After a good bring-up it also tries, once and without failing
+the boot, to disable the PM1's double-click power-off so two quick presses reach the
+firmware as two clicks.
 
 | PM1 pin | Use |
 |---|---|
