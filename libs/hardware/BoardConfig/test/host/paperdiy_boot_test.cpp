@@ -28,6 +28,7 @@ unsigned long nackUntil = 0;  // the PM1 NACKs everything until hostMillis reach
 int failWriteAt = 0;          // fail the Nth register write (counted from 1); 0 = never
 int writeCount = 0;
 int failReadsOfReg = -1;  // reads of this register fail; -1 = none
+int stuckWriteReg = -1;   // writes to this register are accepted but ignored; -1 = none
 unsigned busOperations = 0;
 }  // namespace
 
@@ -36,6 +37,7 @@ bool hostI2cWrite(uint8_t addr, const std::vector<uint8_t>& bytes) {
   if (addr != PM1_ADDR || hostMillis < nackUntil) return false;
   if (bytes.size() < 2) return true;
   if (++writeCount == failWriteAt) return false;
+  if (bytes[0] == stuckWriteReg) return true;
   for (size_t i = 1; i < bytes.size(); ++i) regs[bytes[0] + i - 1] = bytes[i];
   return true;
 }
@@ -230,13 +232,21 @@ void powerButtonOnBrokenBus() {
   CHECK(!events.clicked && !events.pressStarted && !events.holdReached && !events.down);
 }
 
-void doubleClickPowerOffStaysDisabledAfterRetry() {
+// The double-click power-off switch is a convenience. If it cannot be set, the board
+// must still come up: the panel supply and the charger matter more.
+void doubleClickPowerOffFailureIsNotFatal() {
   regs[pm1::REG_WAKE_SRC] = 0x20;
+  regs[pm1::REG_BTN_CFG_2] = 0xFE;
+  stuckWriteReg = pm1::REG_BTN_CFG_2;  // the PM1 accepts the write but the bit never sticks
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_BTN_CFG_2] & pm1::BTN_DOUBLE_OFF_DISABLE) == 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);  // charging still enabled
+  CHECK(board::setEpdPower(true));                     // and the panel can be powered
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+}
+
+void doubleClickPowerOffIsDisabledWhenTheWriteWorks() {
   regs[pm1::REG_BTN_CFG_2] = 0xFE;  // other bits must survive
-  failWriteAt = 5;                  // the write that turns the double-click shutdown off
-  CHECK(!board::ensureBooted());
-  failWriteAt = 0;
-  hostMillis += board::BOOT_RETRY_MS;
   CHECK(board::ensureBooted());
   CHECK(regs[pm1::REG_BTN_CFG_2] == 0xFF);
 }
@@ -301,7 +311,8 @@ int main(int argc, char** argv) {
       {"power-button-rate", powerButtonIsRateLimited},
       {"power-button-at-start", powerButtonPressedAtStartIsIgnored},
       {"power-button-broken-bus", powerButtonOnBrokenBus},
-      {"double-off-retry", doubleClickPowerOffStaysDisabledAfterRetry},
+      {"double-off-not-fatal", doubleClickPowerOffFailureIsNotFatal},
+      {"double-off-disabled", doubleClickPowerOffIsDisabledWhenTheWriteWorks},
       {"power-button-level", powerButtonLevel},
       {"status-led", statusLed},
       {"status-led-broken-bus", statusLedOnBrokenBus},
