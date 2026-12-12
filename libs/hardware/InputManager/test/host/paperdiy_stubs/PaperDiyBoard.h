@@ -15,8 +15,15 @@ inline bool ensureBooted() {
   return true;
 }
 
+inline PowerButtonTracker tracker;
+
+// A new test starts with the board freshly powered: no press in progress.
+inline void resetPowerButton() {
+  tracker = PowerButtonTracker();
+  powerButtonLevel = false;
+}
+
 inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
-  static PowerButtonTracker tracker;
   ++pollCalls;
   lastPollMs = nowMs;
   return tracker.update(nowMs, powerButtonLevel, true);

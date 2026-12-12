@@ -89,6 +89,7 @@ void bothKeysHeldIsPower() {
 }
 
 void powerClickIsAOneTickPowerPress() {
+  freeink::paperdiy::resetPowerButton();
   InputManager input;
   tick(input, 0, 0);
   tick(input, 100, 0, true);
@@ -106,6 +107,7 @@ void powerClickIsAOneTickPowerPress() {
 }
 
 void powerClickDuringAKeyHoldDoesNotBecomeAHold() {
+  freeink::paperdiy::resetPowerButton();
   InputManager input;
   tick(input, 0, 1);
   tick(input, 1000, 1, true);
@@ -116,6 +118,7 @@ void powerClickDuringAKeyHoldDoesNotBecomeAHold() {
 }
 
 void powerHoldIsReportedOnceAndIsNotAClick() {
+  freeink::paperdiy::resetPowerButton();
   InputManager input;
   tick(input, 0, 0);
   tick(input, 100, 0, true);
@@ -132,6 +135,7 @@ void powerHoldIsReportedOnceAndIsNotAClick() {
 }
 
 void aPowerPressHeldFromBootIsIgnored() {
+  freeink::paperdiy::resetPowerButton();
   InputManager input;
   tick(input, 0, 0, true);  // still down from the click that turned the board on
   CHECK(!input.isPowerButtonDown());

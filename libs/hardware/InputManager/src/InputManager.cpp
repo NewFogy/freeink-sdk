@@ -592,24 +592,51 @@ void InputManager::updateConfirmPowerHold(const unsigned long currentTime) {
 }
 
 #if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
-namespace {
 // Both boards route the power button to the PM1; each has its own bring-up.
-bool pollPmicPowerButtonClicked(const unsigned long nowMs) {
+// Returns true on the tick a click is reported.
+bool InputManager::pollPmicPowerButton(const unsigned long nowMs) {
 #if FREEINK_DEVICE_PAPERMONO
   if (BoardConfig::isPaperMono()) return freeink::papermono::pollPowerButtonClicked(nowMs);
 #endif
 #if FREEINK_DEVICE_PAPERDIY
-  if (BoardConfig::isPaperDiy()) return freeink::paperdiy::pollPowerButtonClicked(nowMs);
+  if (BoardConfig::isPaperDiy()) {
+    const freeink::PowerButtonEvents events = freeink::paperdiy::pollPowerButton(nowMs);
+    powerButtonDown = events.down;
+    powerHoldPending = powerHoldPending || events.holdReached;
+    return events.clicked;
+  }
 #endif
   return false;
 }
-}  // namespace
 #endif
+
+void InputManager::trackSideKeyFeedback(const bool up, const bool down, const unsigned long nowMs) {
+  const bool levels[2] = {up, down};
+  for (int i = 0; i < 2; ++i) {
+    const freeink::PressEvents events = sideKeyTimeline[i].update(nowMs, levels[i]);
+    sideKeyFeedback.pressStarted = sideKeyFeedback.pressStarted || events.started;
+    sideKeyFeedback.holdReached = sideKeyFeedback.holdReached || events.holdReached;
+    sideKeyFeedback.longReached = sideKeyFeedback.longReached || events.longReached;
+  }
+}
+
+InputManager::SideKeyFeedback InputManager::takeSideKeyFeedback() {
+  const SideKeyFeedback taken = sideKeyFeedback;
+  sideKeyFeedback = SideKeyFeedback();
+  return taken;
+}
+
+bool InputManager::takePowerHoldReached() {
+  const bool pending = powerHoldPending;
+  powerHoldPending = false;
+  return pending;
+}
 
 void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
   const bool up = isDigitalPressed(BoardConfig::ACTIVE.input.up);
   const bool down = isDigitalPressed(BoardConfig::ACTIVE.input.down);
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
+  trackSideKeyFeedback(up, down, currentTime);
   uint8_t auxiliaryState = serviceTouch();
   if (s_buttonHook) auxiliaryState |= s_buttonHook();
 #if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
@@ -618,7 +645,7 @@ void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
   // press this update and the release on the next. Never write the event
   // masks directly — applyStateChange() assigns them from the state diff,
   // clobbering direct writes the same tick.
-  const bool pmicClicked = pollPmicPowerButtonClicked(currentTime);
+  const bool pmicClicked = pollPmicPowerButton(currentTime);
   if (pmicClicked) {
     auxiliaryState |= static_cast<uint8_t>(1u << BTN_POWER);
   }

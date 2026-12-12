@@ -10,6 +10,7 @@
 
 #include <Arduino.h>
 #include <BoardConfig.h>
+#include <PressTimeline.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
@@ -63,6 +64,20 @@ class InputManager {
   // Duration of the current or most recent power-button hold.
   // PMIC click pulses report zero, independent of the interval between updates.
   unsigned long getPowerButtonHeldTime() const;
+
+  // PaperDIY feedback for the status LED. Other boards always report nothing.
+  // Marks a side key has crossed since the last take: press start, the hold mark
+  // (Back/Confirm) and the long mark (the activities' Home hold).
+  struct SideKeyFeedback {
+    bool pressStarted = false;
+    bool holdReached = false;
+    bool longReached = false;
+  };
+  SideKeyFeedback takeSideKeyFeedback();
+  // True while the power button is held down (PaperDIY only).
+  bool isPowerButtonDown() const { return powerButtonDown; }
+  // True once when the power button has been held to the sleep mark (PaperDIY only).
+  bool takePowerHoldReached();
 
   static constexpr uint8_t BTN_BACK = 0;
   static constexpr uint8_t BTN_CONFIRM = 1;
@@ -475,7 +490,15 @@ class InputManager {
   bool twoButtonChordSeen = false;  // both buttons were down during this press
 #if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
   bool powerButtonClick = false;  // Retained through release; polling latency is not click duration.
+  bool pollPmicPowerButton(unsigned long nowMs);
 #endif
+  bool powerButtonDown = false;
+  bool powerHoldPending = false;
+  SideKeyFeedback sideKeyFeedback;
+  freeink::PressTimeline sideKeyTimeline[2] = {
+      freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS),
+      freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS)};
+  void trackSideKeyFeedback(bool up, bool down, unsigned long nowMs);
 
   bool touchDataEnabled = false;         // I2C up, controller present
   bool touchWakeIrqUsable = false;       // INT held in a level mode (touchWakeIrqPin)
@@ -543,6 +566,9 @@ class InputManager {
   static constexpr unsigned long CONFIRM_BACK_HOLD_MS = 650;
   static constexpr unsigned long CONFIRM_POWER_HOLD_MS = 400;
   static constexpr unsigned long TWO_BUTTON_HOLD_MS = 650;
+  // Home is a Back hold of GO_HOME_MS (1000, in the firmware's ReaderUtils) counted from
+  // the moment Back starts, which is TWO_BUTTON_HOLD_MS into the physical press.
+  static constexpr unsigned long TWO_BUTTON_HOME_EXTRA_MS = 1000;
 
   // Touch timing / protocol constants (ported from the Murphy M3 CHSC6x
   // driver).
