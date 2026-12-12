@@ -24,7 +24,7 @@ from attribution_rules import find_attribution
 SKIP_SUFFIXES = (".bin", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ttf", ".otf", ".woff", ".woff2", ".epub", ".zip")
 SKIP_PREFIXES = ("licenses/", "tools/quality/")
 
-HUNK_PATTERN = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,\d+)? @@")
+HUNK_PATTERN = re.compile(r"^@@ -(?P<old_start>\d+)(?:,(?P<old_count>\d+))? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 
 
 def run_git(args, cwd):
@@ -35,10 +35,30 @@ def run_git(args, cwd):
 
 
 def added_lines(diff_text):
-    """Yield (path, line_number, text) for every added line in a unified diff."""
+    """Yield (path, line_number, text) for every added line in a unified diff.
+
+    A diff body line is told from a header line by the hunk's own line counts, never by
+    its text: an added line "++ x" is written "+++ x", the same as a file header.
+    """
     path = None
     line_number = 0
+    old_left = 0
+    new_left = 0
     for raw in diff_text.splitlines():
+        if old_left > 0 or new_left > 0:
+            marker = raw[:1]
+            if marker == "+":
+                new_left -= 1
+                yield path, line_number, raw[1:]
+                line_number += 1
+            elif marker == "-":
+                old_left -= 1
+            elif marker == " " or raw == "":
+                old_left -= 1
+                new_left -= 1
+                line_number += 1
+            # "\\ No newline at end of file" belongs to the hunk but is not a line.
+            continue
         if raw.startswith("+++ "):
             target = raw[4:]
             path = None if target == "/dev/null" else target.removeprefix("b/")
@@ -46,14 +66,8 @@ def added_lines(diff_text):
         hunk = HUNK_PATTERN.match(raw)
         if hunk:
             line_number = int(hunk.group("start"))
-            continue
-        if path is None or raw.startswith(("--- ", "diff ", "index ")):
-            continue
-        if raw.startswith("+"):
-            yield path, line_number, raw[1:]
-            line_number += 1
-        elif not raw.startswith("-"):
-            line_number += 1
+            old_left = int(hunk.group("old_count") if hunk.group("old_count") is not None else 1)
+            new_left = int(hunk.group("count") if hunk.group("count") is not None else 1)
 
 
 def scannable(path):

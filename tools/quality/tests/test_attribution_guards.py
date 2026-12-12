@@ -189,6 +189,33 @@ class DiffScannerTest(unittest.TestCase):
         self.commit("docs: drop note")
         self.assertEqual(self.scan("--base", base)[0], 0)
 
+    def test_an_added_line_that_looks_like_a_file_header_cannot_hide_later_lines(self):
+        # The added line "++ /dev/null" appears in a diff as "+++ /dev/null": the same text a
+        # file header has. The scanner must tell content from headers by the hunk's line counts.
+        (self.repo / "a.cpp").write_text(f"int x;\n++ /dev/null\n// made by {VENDOR}\n")
+        self.commit("feat: add file")
+        code, err = self.scan("--base", self.base)
+        self.assertEqual(code, 1, err)
+        self.assertIn("a.cpp:3:", err)
+
+    def test_an_added_line_that_looks_like_another_file_header_keeps_the_real_path(self):
+        (self.repo / "a.cpp").write_text(f"int x;\n++ b/innocent.txt\n// made by {VENDOR}\n")
+        self.commit("feat: add file")
+        code, err = self.scan("--base", self.base)
+        self.assertEqual(code, 1, err)
+        self.assertIn("a.cpp:3:", err)
+        self.assertNotIn("innocent.txt", err)
+
+    def test_a_removed_line_that_looks_like_a_header_does_not_swallow_the_next_added_line(self):
+        (self.repo / "b.md").write_text("-- old\nkeep\n")
+        self.commit("docs: seed")
+        base = self.git("rev-parse", "HEAD").strip()
+        (self.repo / "b.md").write_text(f"keep\n// made by {VENDOR}\n")
+        self.commit("docs: change")
+        code, err = self.scan("--base", base)
+        self.assertEqual(code, 1, err)
+        self.assertIn("b.md:2:", err)
+
     def test_licence_texts_are_skipped(self):
         (self.repo / "licenses").mkdir()
         (self.repo / "licenses" / "third-party.txt").write_text(f"Copyright {OTHER_VENDOR}\n")
