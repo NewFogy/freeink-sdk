@@ -30,6 +30,9 @@
 #if FREEINK_DEVICE_PAPERMONO
 #include <PaperMonoBoard.h>
 #endif
+#if FREEINK_DEVICE_PAPERDIY
+#include <PaperDiyBoard.h>
+#endif
 #if defined(TOUCH_PROBE_DEBUG)
 #include <esp_rom_sys.h>
 
@@ -119,6 +122,10 @@ static constexpr uint32_t METALIO_BOOT_WAIT_MS = 3000;
 #endif
 
 void InputManager::begin() {
+#if FREEINK_DEVICE_PAPERDIY
+  // Take over the power button before the first poll so a click is not a PMIC reset.
+  if (BoardConfig::isPaperDiy()) freeink::paperdiy::ensureBooted();
+#endif
 #if FREEINK_DEVICE_PICCO
   // pinMode preserves wake interrupt types; a held polled button must not trigger a level ISR.
   if (BoardConfig::isPicco() && BoardConfig::ACTIVE.input.power >= 0) {
@@ -579,19 +586,34 @@ void InputManager::updateConfirmPowerHold(const unsigned long currentTime) {
   }
 }
 
+#if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
+namespace {
+// Both boards route the power button to the PM1; each has its own bring-up.
+bool pollPmicPowerButtonClicked(const unsigned long nowMs) {
+#if FREEINK_DEVICE_PAPERMONO
+  if (BoardConfig::isPaperMono()) return freeink::papermono::pollPowerButtonClicked(nowMs);
+#endif
+#if FREEINK_DEVICE_PAPERDIY
+  if (BoardConfig::isPaperDiy()) return freeink::paperdiy::pollPowerButtonClicked(nowMs);
+#endif
+  return false;
+}
+}  // namespace
+#endif
+
 void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
   const bool up = isDigitalPressed(BoardConfig::ACTIVE.input.up);
   const bool down = isDigitalPressed(BoardConfig::ACTIVE.input.down);
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
   uint8_t auxiliaryState = serviceTouch();
   if (s_buttonHook) auxiliaryState |= s_buttonHook();
-#if FREEINK_DEVICE_PAPERMONO
+#if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
   // The power button reaches only the PM1 PMIC; clicks surface here as a
   // one-tick BTN_POWER pulse in the STATE, so applyStateChange() emits the
   // press this update and the release on the next. Never write the event
   // masks directly — applyStateChange() assigns them from the state diff,
   // clobbering direct writes the same tick.
-  const bool pmicClicked = freeink::papermono::pollPowerButtonClicked(currentTime);
+  const bool pmicClicked = pollPmicPowerButtonClicked(currentTime);
   if (pmicClicked) {
     auxiliaryState |= static_cast<uint8_t>(1u << BTN_POWER);
   }
@@ -633,7 +655,7 @@ void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
   applyStateChange(nextState, currentTime);
   if (physical == 3 && twoButtonLongPressActive) {
     powerButtonPressStart = twoButtonPressStart;
-#if FREEINK_DEVICE_PAPERMONO
+#if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
     // A chord can take over a PMIC pulse without a new logical press edge.
     powerButtonClick = false;
 #endif
@@ -724,7 +746,7 @@ unsigned long InputManager::getHeldTime() const {
 }
 
 unsigned long InputManager::getPowerButtonHeldTime() const {
-#if FREEINK_DEVICE_PAPERMONO
+#if FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_PAPERDIY
   if (powerButtonClick) return 0;
 #endif
   if (isPressed(BTN_POWER)) {
