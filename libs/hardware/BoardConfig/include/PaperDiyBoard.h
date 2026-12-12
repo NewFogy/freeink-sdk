@@ -61,7 +61,7 @@ inline bool ensureBooted() {
   if (!wake.valid) wake.valid = readWakeSource(&wake.source);
   // Clear the latch only once it was captured, so a failed read does not lose it.
   const bool wakeHandled = wake.valid && clearWakeSource();
-  ready = wakeHandled && configureAppPowerButton() && disableDoubleClickPowerOff() &&
+  ready = wakeHandled && configureAppPowerButton() &&
           // The PM1 only charges when CHG_EN is set, and clears it on every reset.
           updateRegChecked(REG_PWR_CFG, 0, CHG_EN) &&
           // EPD_PWR: plain GPIO, push-pull output. The level is left alone, so a rail
@@ -71,6 +71,9 @@ inline bool ensureBooted() {
           // CHG_STAT: plain GPIO, input with pull-up.
           updateRegChecked(REG_GPIO_FUNC0, CHG_STAT_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_MODE, CHG_STAT_PIN, 0) &&
           updateRegChecked(REG_GPIO_PULL0, CHG_STAT_PULL_MASK, CHG_STAT_PULL_UP);
+  // Best effort: two quick presses should reach the firmware as two clicks, but the
+  // panel supply and the charger matter more, so a failure here never fails the boot.
+  if (ready) disableDoubleClickPowerOff();
   return ready;
 }
 
