@@ -2398,6 +2398,7 @@ inline void releaseSdRail();   // defined below; used by holdPowerRails()
 // Set ACTIVE to one of the devices compiled into this build. Returns false (and
 // leaves ACTIVE unchanged) if `which` was not included via -DFREEINK_DEVICE_*.
 inline bool selectDevice(Board which) {
+  // complexity-allow: one case per supported device, so every new device adds a case.
   switch (which) {
 #if FREEINK_DEVICE_X4
     case Board::XteinkX4:

@@ -121,11 +121,16 @@ InputManager::InputManager()
 static constexpr uint32_t METALIO_BOOT_WAIT_MS = 3000;
 #endif
 
-void InputManager::begin() {
+// Board power chips that must be set up before the first poll: the PaperDIY takes over
+// its power button so a click is not a PMIC reset. Does nothing for other boards.
+static void bootBoardPmic() {
 #if FREEINK_DEVICE_PAPERDIY
-  // Take over the power button before the first poll so a click is not a PMIC reset.
   if (BoardConfig::isPaperDiy()) freeink::paperdiy::ensureBooted();
 #endif
+}
+
+void InputManager::begin() {
+  bootBoardPmic();
 #if FREEINK_DEVICE_PICCO
   // pinMode preserves wake interrupt types; a held polled button must not trigger a level ISR.
   if (BoardConfig::isPicco() && BoardConfig::ACTIVE.input.power >= 0) {
