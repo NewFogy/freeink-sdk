@@ -14,8 +14,9 @@
   } while (0)
 
 namespace {
-constexpr int KEY_A = 4;  // up, short press = previous page
-constexpr int KEY_B = 3;  // down, short press = next page
+// The profile decides which GPIO is "up" (turned with the screen), so the tests follow it.
+const int KEY_A = BoardConfig::ACTIVE.input.up;    // short press = previous page
+const int KEY_B = BoardConfig::ACTIVE.input.down;  // short press = next page
 
 // sides: bit 0 = key A held, bit 1 = key B held. Keys are active low.
 void tick(InputManager& input, unsigned long now, unsigned sides, bool powerDown = false) {
@@ -32,6 +33,7 @@ void profile() {
   CHECK(BoardConfig::isPaperDiy());
   CHECK(active.inputStyle == BoardConfig::InputStyle::DigitalTwoButton);
   CHECK(active.input.up == KEY_A && active.input.down == KEY_B);
+  CHECK((KEY_A == 3 && KEY_B == 4) || (KEY_A == 4 && KEY_B == 3));
   CHECK(active.input.back < 0 && active.input.confirm < 0 && active.input.left < 0 && active.input.right < 0);
   CHECK(active.touch.controller == BoardConfig::TouchController::None);
   CHECK(!active.input.powerActiveHigh);

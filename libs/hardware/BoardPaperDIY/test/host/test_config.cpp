@@ -50,7 +50,26 @@ void wiring() {
   CHECK(config.pinPwr == 46);
   CHECK(config.busHz == 16000000);
   CHECK(config.linePadding == 8);
-  CHECK(config.rotation == 0);
+}
+
+// The layout can be turned 180 degrees (power button at the top). The screen and the
+// two keys must turn together, or "up" would page the wrong way.
+void flipTurnsTheScreenAndTheKeysTogether() {
+#ifndef PAPERDIY_FLIPPED
+#error "BoardConfig.h must define PAPERDIY_FLIPPED (1 = turned 180 degrees from the factory layout)"
+#endif
+  constexpr int VENDOR_UP = 4;    // KEY1 / button A in the vendor demo
+  constexpr int VENDOR_DOWN = 3;  // KEY2 / button B
+  const auto& input = BoardConfig::PAPER_DIY.input;
+  const int rotation = freeink::paperDiyLgfxConfig().rotation;
+#if PAPERDIY_FLIPPED
+  CHECK(rotation == 2);
+  CHECK(input.up == VENDOR_DOWN && input.down == VENDOR_UP);
+#else
+  CHECK(rotation == 0);
+  CHECK(input.up == VENDOR_UP && input.down == VENDOR_DOWN);
+#endif
+  CHECK(input.up != input.down);
 }
 
 void noOutputEnablePin() {
@@ -120,6 +139,7 @@ void framebufferBudget() {
 
 int main() {
   wiring();
+  flipTurnsTheScreenAndTheKeysTogether();
   noOutputEnablePin();
   sharesTheParallelBusWithThePaperS3();
   onlyThePrepareHookIsSet();
