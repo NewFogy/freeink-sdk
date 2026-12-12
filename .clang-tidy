@@ -1,0 +1,51 @@
+# Static analysis gate. Applied to files a change touches (see scripts/quality/run_clang_tidy.py).
+# The focus is correctness: lifetimes, bounds, use-after-move, integer and pointer mistakes.
+# Style checks stay with clang-format.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
+  cert-*,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err58-cpp,
+  -cert-msc30-c,
+  -cert-msc50-cpp,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  concurrency-*,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-missing-std-forward,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-virtual-class-destructor,
+  misc-definitions-in-headers,
+  misc-misplaced-const,
+  misc-redundant-expression,
+  misc-static-assert,
+  misc-unconventional-assign-operator,
+  misc-uniqueptr-reset-release,
+  misc-unused-using-decls,
+  performance-*,
+  -performance-enum-size,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-container-size-empty,
+  readability-delete-null-pointer,
+  readability-misleading-indentation,
+  readability-redundant-control-flow,
+  readability-redundant-declaration,
+  readability-string-compare,
+  readability-use-anyofallof
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|/)(lib|libs|src)/'
+FormatStyle: none
+CheckOptions:
+  - key: bugprone-unchecked-optional-access.IgnoreSmartPointerDereference
+    value: true
+  - key: performance-move-const-arg.CheckTriviallyCopyableMove
+    value: false

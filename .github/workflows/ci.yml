@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  host-tests:
+    name: Host test suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install tools the suites use
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip imagemagick libjpeg-turbo-progs
+          python3 -m pip install pillow certifi
+
+      - name: PaperDIY bring-up (sanitizers)
+        run: python3 libs/hardware/BoardConfig/test/host/run_paperdiy_boot.py
+
+      - name: PaperDIY input
+        run: sh libs/hardware/InputManager/test/host/run_paperdiy.sh
+
+      - name: PaperDIY display wiring and profile
+        run: sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
+
+      - name: PaperDIY pins against M5Stack's data
+        env:
+          REQUIRE_M5_SOURCES: '1'
+        run: python3 -m unittest libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py -v
+
+      - name: Suites that compile BoardConfig.h
+        run: |
+          python3 libs/hardware/BoardConfig/test/host/run_serial.py
+          python3 libs/hardware/BoardConfig/test/host/run_papermono_boot.py
+          sh libs/hardware/InputManager/test/host/run.sh
+          sh libs/hardware/InputManager/test/host/run_metalio.sh
+          sh libs/hardware/InputManager/test/host/run_papermono.sh
+          sh libs/hardware/BatteryMonitor/test/host/run.sh
+          sh libs/hardware/Imu/test/host/run.sh
+          sh libs/hardware/HapticManager/test/host/run.sh
+
+  tidy:
+    name: clang-tidy on PaperDIY sources
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install clang-tidy
+        run: python3 -m pip install -r requirements-quality.txt
+
+      - name: Run
+        run: sh libs/hardware/BoardPaperDIY/test/host/run_tidy.sh
+
+  format:
+    name: Formatting of changed lines
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install clang-format
+        run: python3 -m pip install -r requirements-quality.txt
+
+      - name: Check lines changed against the base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            base="$BEFORE_SHA"
+          else
+            exit 0
+          fi
+          git clang-format --diff "$base" | tee format.diff
+          test ! -s format.diff || grep -qE "did not modify any files|no modified files to format" format.diff
+
+  quality:
+    name: Attribution, commit messages and complexity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install tools
+        run: python3 -m pip install -r requirements-quality.txt
+
+      - name: Guard script tests
+        run: python3 -m unittest discover -s tools/quality/tests -p 'test_*.py' -v
+
+      - name: Checks against the base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags origin "$BASE_REF"
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            base="$BEFORE_SHA"
+          else
+            git fetch --no-tags origin main
+            base="origin/main"
+          fi
+          python3 tools/quality/check_no_ai_markers.py --base "$base"
+          python3 tools/quality/check_commit_msg.py --range "$base"
+          python3 tools/quality/check_complexity.py --base "$base"
