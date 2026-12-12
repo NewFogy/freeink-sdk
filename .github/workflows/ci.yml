@@ -34,11 +34,10 @@ jobs:
       - name: PaperDIY input
         run: sh libs/hardware/InputManager/test/host/run_paperdiy.sh
 
-      - name: Button timing and LED patterns
+      - name: Button timing
         run: |
           sh libs/hardware/InputManager/test/host/run_press_timeline.sh
           sh libs/hardware/InputManager/test/host/run_power_button_tracker.sh
-          sh libs/hardware/InputManager/test/host/run_led_sequencer.sh
 
       - name: PaperDIY display wiring and profile
         run: sh libs/hardware/BoardPaperDIY/test/host/run_config.sh

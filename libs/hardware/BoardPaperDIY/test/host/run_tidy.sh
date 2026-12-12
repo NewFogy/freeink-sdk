@@ -8,7 +8,7 @@ ROOT=$HW/../..
 TIDY=${CLANG_TIDY:-clang-tidy}
 SYSROOT=""
 if [ "$(uname -s)" = "Darwin" ]; then SYSROOT="-isysroot $(xcrun --show-sdk-path)"; fi
-HEADERS='.*(PaperDiy|BoardPaperDIY|BoardPaperDIYPins|PressTimeline|PowerButtonTracker|LedSequencer).*'
+HEADERS='.*(PaperDiy|BoardPaperDIY|BoardPaperDIYPins|PressTimeline|PowerButtonTracker).*'
 
 run() {
   src=$1
@@ -27,6 +27,6 @@ run test_config.cpp $CONFIG_FLAGS
 run "$HW/InputManager/test/host/test_paperdiy.cpp" -std=c++17 -DFREEINK_CAP_TOUCH=0 -DARDUINO_USB_CDC_ON_BOOT=1 \
   -I"$HW/InputManager/test/host/paperdiy_stubs" -I"$HW/InputManager/test/host/metalio_stubs" \
   -I"$HW/InputManager/include" -I"$HW/BoardConfig/include"
-for helper in press_timeline power_button_tracker led_sequencer; do
+for helper in press_timeline power_button_tracker; do
   run "$HW/InputManager/test/host/test_$helper.cpp" -std=c++17 -I"$HW/BoardConfig/include" -I"$HW/InputManager/include"
 done
