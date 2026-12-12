@@ -176,35 +176,54 @@ void charging() {
   CHECK(value);  // the caller's value is untouched
 }
 
+// Samples the PM1 button at `at` with the level held `down`; returns what the poll reported.
+freeink::PowerButtonEvents sample(unsigned long at, bool down) {
+  regs[pm1::REG_BTN_STATUS] = down ? pm1::BTN_PRESSED : 0;
+  return board::pollPowerButton(at);
+}
+
 void powerButton() {
-  // The first poll is immediate; later ones wait the poll interval.
-  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
-  CHECK(board::pollPowerButtonClicked(1000));
-  CHECK(!board::pollPowerButtonClicked(1000 + 10));  // event bit was read-clear
+  CHECK(!sample(1000, false).clicked);  // the first sample is taken at once
+  const auto press = sample(1100, true);
+  CHECK(press.pressStarted && press.down && !press.clicked);
+  const auto release = sample(1200, false);
+  CHECK(release.clicked && !release.down);
+  CHECK(!sample(1300, false).clicked);
 
-  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
+  // A press held to the hold mark reports it once and is not a click.
+  sample(2000, true);
+  CHECK(sample(2000 + freeink::POWER_HOLD_MS, true).holdReached);
+  CHECK(!sample(2000 + freeink::POWER_HOLD_MS + board::BUTTON_SAMPLE_MS, true).holdReached);
+  CHECK(!sample(2000 + freeink::POWER_HOLD_MS + 500, false).clicked);
+}
+
+void powerButtonIsRateLimited() {
+  sample(1000, false);
   const unsigned busBefore = busOperations;
-  CHECK(!board::pollPowerButtonClicked(1000 + board::BUTTON_POLL_MS - 1));  // rate limited
+  const auto early = sample(1000 + board::BUTTON_SAMPLE_MS - 1, true);  // too soon: no bus traffic
   CHECK(busOperations == busBefore);
-  CHECK(board::pollPowerButtonClicked(1000 + board::BUTTON_POLL_MS));  // the latched click is delivered
-  CHECK(!board::pollPowerButtonClicked(1000 + 2 * board::BUTTON_POLL_MS));
+  CHECK(!early.pressStarted && !early.clicked);
+  CHECK(sample(1000 + board::BUTTON_SAMPLE_MS, true).pressStarted);  // the next poll sees it
+}
 
-  // Held-down physical level without an event is not a click.
-  regs[pm1::REG_BTN_STATUS] = pm1::BTN_PRESSED;
-  CHECK(!board::pollPowerButtonClicked(1000 + 3 * board::BUTTON_POLL_MS));
+void powerButtonPressedAtStartIsIgnored() {
+  const auto first = sample(500, true);  // still held from the click that powered the board on
+  CHECK(!first.pressStarted && !first.down);
+  CHECK(!sample(900, false).clicked);
+  CHECK(sample(1000, true).pressStarted);
 }
 
 void powerButtonWrapsClock() {
-  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
   const unsigned long nearWrap = static_cast<unsigned long>(-100);
-  CHECK(board::pollPowerButtonClicked(nearWrap));
-  regs[pm1::REG_BTN_STATUS] = pm1::BTN_EVENT;
-  CHECK(board::pollPowerButtonClicked(nearWrap + board::BUTTON_POLL_MS));  // wrapped past zero
+  sample(nearWrap, false);
+  CHECK(sample(nearWrap + 60, true).pressStarted);
+  CHECK(sample(nearWrap + 120, false).clicked);  // wrapped past zero
 }
 
 void powerButtonOnBrokenBus() {
   nackUntil = static_cast<unsigned long>(-1);
-  CHECK(!board::pollPowerButtonClicked(5000));
+  const auto events = board::pollPowerButton(5000);
+  CHECK(!events.clicked && !events.pressStarted && !events.holdReached && !events.down);
 }
 
 void doubleClickPowerOffStaysDisabledAfterRetry() {
@@ -275,6 +294,8 @@ int main(int argc, char** argv) {
       {"charging", charging},
       {"power-button", powerButton},
       {"power-button-clock-wrap", powerButtonWrapsClock},
+      {"power-button-rate", powerButtonIsRateLimited},
+      {"power-button-at-start", powerButtonPressedAtStartIsIgnored},
       {"power-button-broken-bus", powerButtonOnBrokenBus},
       {"double-off-retry", doubleClickPowerOffStaysDisabledAfterRetry},
       {"power-button-level", powerButtonLevel},
