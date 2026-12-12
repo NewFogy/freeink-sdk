@@ -42,6 +42,28 @@ inline WakeState& bootWakeState() {
   return state;
 }
 
+// Two quick presses should reach the firmware as two clicks, so the PM1's own double-click
+// power-off is switched off. It is a convenience, not a boot requirement: a failed write is
+// tried again about once a second (from the button poll) until it works.
+struct DoubleOffState {
+  bool done = false;
+  bool tried = false;
+  unsigned long lastTryMs = 0;
+};
+
+inline DoubleOffState& doubleOffState() {
+  static DoubleOffState state;
+  return state;
+}
+
+inline void tryDisableDoubleOff(unsigned long nowMs) {
+  DoubleOffState& state = doubleOffState();
+  if (state.done || (state.tried && nowMs - state.lastTryMs < BOOT_RETRY_MS)) return;
+  state.tried = true;
+  state.lastTryMs = nowMs;
+  state.done = m5pm1::disableDoubleClickPowerOff();
+}
+
 // Idempotent. Returns true once the PM1 is configured. A failure is retried after
 // BOOT_RETRY_MS rather than cached, so a PM1 that was briefly busy does not leave
 // the panel unpowered for the whole session.
@@ -71,9 +93,8 @@ inline bool ensureBooted() {
           // CHG_STAT: plain GPIO, input with pull-up.
           updateRegChecked(REG_GPIO_FUNC0, CHG_STAT_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_MODE, CHG_STAT_PIN, 0) &&
           updateRegChecked(REG_GPIO_PULL0, CHG_STAT_PULL_MASK, CHG_STAT_PULL_UP);
-  // Best effort: two quick presses should reach the firmware as two clicks, but the
-  // panel supply and the charger matter more, so a failure here never fails the boot.
-  if (ready) disableDoubleClickPowerOff();
+  // The panel supply and the charger matter more, so a failure here never fails the boot.
+  if (ready) tryDisableDoubleOff(now);
   return ready;
 }
 
@@ -129,6 +150,7 @@ inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
   }
   sampled = true;
   lastSampleMs = nowMs;
+  tryDisableDoubleOff(nowMs);
   bool pressed = false;
   const bool ok = readPowerButtonPressed(&pressed);
   return tracker.update(nowMs, pressed, ok);

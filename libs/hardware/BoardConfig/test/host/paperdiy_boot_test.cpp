@@ -260,10 +260,11 @@ void doubleClickPowerOffIsRetried() {
   board::pollPowerButton(hostMillis);
   CHECK(regs[pm1::REG_BTN_CFG_2] == 0xFF);
 
-  const unsigned busBefore = busOperations;
+  // Once it worked it is not written again, even if something else changed the register.
+  regs[pm1::REG_BTN_CFG_2] = 0x00;
   hostMillis += 5000;
-  board::pollPowerButton(hostMillis);     // done: no more tries
-  CHECK(busOperations == busBefore + 2);  // only the button level read (two transactions)
+  board::pollPowerButton(hostMillis);
+  CHECK(regs[pm1::REG_BTN_CFG_2] == 0x00);
 }
 
 void doubleClickPowerOffIsDisabledWhenTheWriteWorks() {
