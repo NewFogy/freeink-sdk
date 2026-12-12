@@ -23,7 +23,7 @@ struct PressEvents {
 
 class PressTimeline {
  public:
-  constexpr PressTimeline(unsigned long holdMs, unsigned long longMs) : holdMs_(holdMs), longMs_(longMs) {}
+  constexpr PressTimeline(unsigned long holdMs, unsigned long longMs) noexcept : holdMs_(holdMs), longMs_(longMs) {}
 
   PressEvents update(unsigned long nowMs, bool down) {
     PressEvents events;

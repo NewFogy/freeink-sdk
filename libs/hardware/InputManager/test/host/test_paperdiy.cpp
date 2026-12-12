@@ -15,8 +15,8 @@
 
 namespace {
 // The profile decides which GPIO is "up" (turned with the screen), so the tests follow it.
-const int KEY_A = BoardConfig::ACTIVE.input.up;    // short press = previous page
-const int KEY_B = BoardConfig::ACTIVE.input.down;  // short press = next page
+const auto KEY_A = BoardConfig::ACTIVE.input.up;    // short press = previous page
+const auto KEY_B = BoardConfig::ACTIVE.input.down;  // short press = next page
 
 // sides: bit 0 = key A held, bit 1 = key B held. Keys are active low.
 void tick(InputManager& input, unsigned long now, unsigned sides, bool powerDown = false) {

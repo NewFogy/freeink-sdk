@@ -23,6 +23,8 @@ struct PowerButtonEvents {
 
 class PowerButtonTracker {
  public:
+  PowerButtonTracker() noexcept = default;
+
   PowerButtonEvents update(unsigned long nowMs, bool down, bool sampleOk) {
     PowerButtonEvents events;
     if (!sampleOk) {

@@ -6,6 +6,7 @@
 // pin. One-shot patterns play over a steady "held" level and then fall back to it.
 // Elapsed time uses unsigned subtraction, so it survives the millis() wrap.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -47,44 +48,40 @@ class LedSequencer {
     unsigned long durationMs;
   };
 
-  static constexpr Segment FLASH[] = {{true, 80}};
-  static constexpr Segment DOUBLE_FLASH[] = {{true, 80}, {false, 120}, {true, 80}};
-  static constexpr Segment TICK[] = {{true, 60}};
-  static constexpr Segment NOTCH[] = {{false, 150}};
+  static constexpr std::array<Segment, 1> FLASH = {{{true, 80}}};
+  static constexpr std::array<Segment, 3> DOUBLE_FLASH = {{{true, 80}, {false, 120}, {true, 80}}};
+  static constexpr std::array<Segment, 1> TICK = {{{true, 60}}};
+  static constexpr std::array<Segment, 1> NOTCH = {{{false, 150}}};
+
+  // Walks the segments of one pattern. True while elapsed time is still inside them.
+  template <size_t N>
+  static bool walk(const std::array<Segment, N>& segments, unsigned long elapsed, bool* level) {
+    for (const Segment& segment : segments) {
+      if (elapsed < segment.durationMs) {
+        *level = segment.on;
+        return true;
+      }
+      elapsed -= segment.durationMs;
+    }
+    return false;
+  }
 
   // True while a one-shot is running; `level` then holds what it asks for.
   bool playing(unsigned long nowMs, bool* level) const {
-    const Segment* segments = nullptr;
-    size_t count = 0;
-    switch (pattern_) {
-      case LedPattern::Flash:
-        segments = FLASH;
-        count = sizeof(FLASH) / sizeof(FLASH[0]);
-        break;
-      case LedPattern::DoubleFlash:
-        segments = DOUBLE_FLASH;
-        count = sizeof(DOUBLE_FLASH) / sizeof(DOUBLE_FLASH[0]);
-        break;
-      case LedPattern::Tick:
-        segments = TICK;
-        count = sizeof(TICK) / sizeof(TICK[0]);
-        break;
-      case LedPattern::Notch:
-        segments = NOTCH;
-        count = sizeof(NOTCH) / sizeof(NOTCH[0]);
-        break;
-      case LedPattern::None:
-        return false;
-    }
     unsigned long elapsed = nowMs - startMs_;
     // A clock that stepped back reads as a huge elapsed time; treat it as the start.
     if (static_cast<long>(elapsed) < 0) elapsed = 0;
-    for (size_t i = 0; i < count; ++i) {
-      if (elapsed < segments[i].durationMs) {
-        *level = segments[i].on;
-        return true;
-      }
-      elapsed -= segments[i].durationMs;
+    switch (pattern_) {
+      case LedPattern::Flash:
+        return walk(FLASH, elapsed, level);
+      case LedPattern::DoubleFlash:
+        return walk(DOUBLE_FLASH, elapsed, level);
+      case LedPattern::Tick:
+        return walk(TICK, elapsed, level);
+      case LedPattern::Notch:
+        return walk(NOTCH, elapsed, level);
+      case LedPattern::None:
+        break;
     }
     return false;
   }
