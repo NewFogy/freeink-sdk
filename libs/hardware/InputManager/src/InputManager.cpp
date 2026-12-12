@@ -635,8 +635,8 @@ bool InputManager::takePowerHoldReached() {
 #endif
 
 void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
-  const bool up = isDigitalPressed(BoardConfig::ACTIVE.input.up);
-  const bool down = isDigitalPressed(BoardConfig::ACTIVE.input.down);
+  const bool up = isDigitalPressed(twoButtonUpPin());
+  const bool down = isDigitalPressed(twoButtonDownPin());
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
   trackSideKeyFeedback(up, down, currentTime);
   uint8_t auxiliaryState = serviceTouch();

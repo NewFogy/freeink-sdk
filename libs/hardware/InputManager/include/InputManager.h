@@ -75,6 +75,10 @@ class InputManager {
   };
 #if FREEINK_DEVICE_PAPERDIY
   SideKeyFeedback takeSideKeyFeedback();
+  // Trades which of the two side keys is "up" and which is "down", at run time. The
+  // profile's choice is right for the factory layout; the owner may turn the screen or find
+  // the keys wired the other way round.
+  void setKeysSwapped(bool swapped) { keysSwapped = swapped; }
   // True while the power button is held down.
   bool isPowerButtonDown() const { return powerButtonDown; }
   // True once when the power button has been held to the sleep mark.
@@ -84,6 +88,7 @@ class InputManager {
   SideKeyFeedback takeSideKeyFeedback() { return SideKeyFeedback(); }
   bool isPowerButtonDown() const { return false; }
   bool takePowerHoldReached() { return false; }
+  void setKeysSwapped(bool) {}
 #endif
 
   static constexpr uint8_t BTN_BACK = 0;
@@ -439,7 +444,7 @@ class InputManager {
   static void gslCalibrate(uint16_t rawX, uint16_t rawY, int16_t& screenX, int16_t& screenY);
   bool gslWrite(uint8_t reg, const uint8_t* data, uint8_t len);
   bool gslRead(uint8_t reg, uint8_t* buf, uint8_t len);
-  void beginTma525c();               // Onyx Picco Parade TMA525C (I2C 0x24) init/reset
+  void beginTma525c();  // Onyx Picco Parade TMA525C (I2C 0x24) init/reset
   void pollTma525c(unsigned long now);
   enum class Tma525cReport : uint8_t { None, Contacts, Lifted };
   Tma525cReport readTma525cReport(unsigned long now);
@@ -500,6 +505,7 @@ class InputManager {
   bool pollPmicPowerButton(unsigned long nowMs);
 #endif
 #if FREEINK_DEVICE_PAPERDIY
+  bool keysSwapped = false;
   bool powerButtonDown = false;
   bool powerHoldPending = false;
   SideKeyFeedback sideKeyFeedback;
@@ -507,12 +513,18 @@ class InputManager {
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS),
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS)};
   void trackSideKeyFeedback(bool up, bool down, unsigned long nowMs);
+  int8_t twoButtonUpPin() const { return keysSwapped ? BoardConfig::ACTIVE.input.down : BoardConfig::ACTIVE.input.up; }
+  int8_t twoButtonDownPin() const {
+    return keysSwapped ? BoardConfig::ACTIVE.input.up : BoardConfig::ACTIVE.input.down;
+  }
 #else
   void trackSideKeyFeedback(bool, bool, unsigned long) {}
+  int8_t twoButtonUpPin() const { return BoardConfig::ACTIVE.input.up; }
+  int8_t twoButtonDownPin() const { return BoardConfig::ACTIVE.input.down; }
 #endif
 
-  bool touchDataEnabled = false;         // I2C up, controller present
-  bool touchWakeIrqUsable = false;       // INT held in a level mode (touchWakeIrqPin)
+  bool touchDataEnabled = false;    // I2C up, controller present
+  bool touchWakeIrqUsable = false;  // INT held in a level mode (touchWakeIrqPin)
 #if FREEINK_TOUCH_TMA525C
   uint8_t piccoMaxContacts = 1;  // GET_SYSINFO-confirmed panel capability
 #endif
