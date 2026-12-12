@@ -31,6 +31,9 @@ expander read or mode write must not leave the touch controller in reset.
 ```sh
 python3 libs/hardware/BoardConfig/test/host/run_paperdiy_boot.py
 sh libs/hardware/InputManager/test/host/run_paperdiy.sh
+sh libs/hardware/InputManager/test/host/run_press_timeline.sh
+sh libs/hardware/InputManager/test/host/run_power_button_tracker.sh
+sh libs/hardware/InputManager/test/host/run_led_sequencer.sh
 sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
 REQUIRE_M5_SOURCES=1 python3 -m unittest libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py
 ```

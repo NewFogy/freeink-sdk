@@ -40,13 +40,14 @@ M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` a
 | Key A | GPIO4, active low | `up`: short press = previous page, hold = back |
 | Key B | GPIO3, active low | `down`: short press = next page, hold = confirm |
 | Both keys | | hold = power |
-| Power button | PM1 only | polled every 250 ms into `BTN_POWER` as a one-tick click |
+| Power button | PM1 only | physical level sampled every 40 ms. A short press is a one-tick `BTN_POWER` click on release. A hold of 3 s is reported once (`takePowerHoldReached`). A press already down at boot is ignored. |
+| Status LED | PM1 `LED_EN` (PWR_CFG bit 4) | one red LED, on or off only (`setStatusLed`) |
 
 Which physical key is A or B follows the vendor demo and has not been confirmed
 against the printed key positions.
 
 `ensureBooted()` takes the power button over (the PM1's single-click reset is
-disabled so clicks reach the firmware; its hardware long-hold download escape is
+disabled so clicks reach the firmware, and its double-click power-off is disabled so two quick presses reach the firmware as two clicks; its hardware long-hold download escape is
 kept), sets `CHG_EN` (the PM1 clears it on every reset and only charges while it is
 set), and configures the two PM1 GPIOs below. A failed bring-up is retried after one
 second rather than cached.
@@ -82,6 +83,9 @@ Shutdown is `m5pm1::requestShutdown()`.
 ```sh
 python3 libs/hardware/BoardConfig/test/host/run_paperdiy_boot.py
 sh libs/hardware/InputManager/test/host/run_paperdiy.sh
+sh libs/hardware/InputManager/test/host/run_press_timeline.sh
+sh libs/hardware/InputManager/test/host/run_power_button_tracker.sh
+sh libs/hardware/InputManager/test/host/run_led_sequencer.sh
 sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
 REQUIRE_M5_SOURCES=1 python3 -m unittest libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py
 ```
