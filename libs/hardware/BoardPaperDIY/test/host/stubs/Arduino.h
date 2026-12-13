@@ -15,5 +15,7 @@ inline void digitalWrite(int, int) {}
 inline int digitalRead(int) { return HIGH; }
 struct SerialStub {
   explicit operator bool() const { return false; }
+  template <typename... Args>
+  void printf(const char*, Args...) const {}
 };
 inline SerialStub Serial;
