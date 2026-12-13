@@ -56,7 +56,7 @@ Status: **vendor** = a vendor file we can name; **owner** = the owner's decision
 | Bring-up retried after 1 s | `PaperDiyBoard.h` `BOOT_RETRY_MS` | none | choice |
 | `CHG_EN` must be set after each reset or the cell does not charge | `PaperDiyBoard.h` | datasheet "Auto-clears on download mode or reset events" (`src/M5PM1.h:123-133`) | vendor |
 | Whether a read-back of `CHG_EN` proves charging | `PaperDiyBoard.h` | none | UNSOURCED: first flash item 9 |
-| Hold marks 0.65 s, 1.65 s and the 3 s sleep hold | `ControlTimings.h` | the owner's spec (`SPEC-draft.md`, R6) | owner |
+| Hold marks 0.65 s and 1.65 s (side keys), the 3 s sleep hold | `InputManager.h` (`TWO_BUTTON_HOLD_MS`, `TWO_BUTTON_HOME_EXTRA_MS`), `PowerButtonTracker.h` (`POWER_HOLD_MS`) | the owner's spec (`SPEC-draft.md`, R6) | owner |
 | 15 min idle, 3 min locked sleep, 5 min Wi-Fi idle | settings, `SyncSession` | the owner's spec (`SPEC-draft.md`, R6, R2, Decided 1) | owner |
 
 When the first flash measures a fact, replace its `UNSOURCED` with the measurement: what was seen,
@@ -80,7 +80,7 @@ Bus speed is 16 MHz with line padding 8. `rotation` is 0, the SDK's native
 landscape convention. M5GFX ships the device portrait (`offset_rotation=3`), so
 confirm the orientation on hardware.
 
-M5GFX needs octal PSRAM on this board, so the env sets `memory_type = qio_opi` and
+M5GFX needs octal PSRAM on this board, so the env sets `memory_type = dio_opi` (as `platformio.ini` does) and
 `-DBOARD_HAS_PSRAM`, and pins M5GFX 0.3.1 or newer.
 
 ## Inputs and power
