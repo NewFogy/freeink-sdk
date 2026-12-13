@@ -155,6 +155,25 @@ void snapshotReadsTheRealRegisters() {
   CHECK(!board::readSnapshot(nullptr));
 }
 
+// The first line prints a few ms after boot, before a serial monitor has attached, so it is lost. The same
+// snapshot is printed again later, twice, so the first flash can still read the registers.
+void snapshotIsPrintedAgainAfterTheMonitorAttaches() {
+  freeink::SnapshotSchedule schedule;
+  CHECK(schedule.due(100));  // right away
+  CHECK(!schedule.due(150));
+  CHECK(!schedule.due(100 + freeink::SNAPSHOT_REPEAT_MS[0] - 1));
+  CHECK(schedule.due(100 + freeink::SNAPSHOT_REPEAT_MS[0]));
+  CHECK(!schedule.due(100 + freeink::SNAPSHOT_REPEAT_MS[0] + 1));
+  CHECK(!schedule.due(100 + freeink::SNAPSHOT_REPEAT_MS[1] - 1));
+  CHECK(schedule.due(100 + freeink::SNAPSHOT_REPEAT_MS[1]));
+  CHECK(!schedule.due(100 + 10 * freeink::SNAPSHOT_REPEAT_MS[1]));  // and then never again
+  // The millisecond counter may wrap between the prints.
+  freeink::SnapshotSchedule wrapping;
+  const unsigned long start = static_cast<unsigned long>(0) - 1000UL;
+  CHECK(wrapping.due(start));
+  CHECK(wrapping.due(start + freeink::SNAPSHOT_REPEAT_MS[0]));
+}
+
 void snapshotFailsWhenTheBusDoes() {
   CHECK(board::ensureBooted());
   failReadsOfReg = pm1::REG_GPIO_IN;
@@ -488,6 +507,7 @@ int main(int argc, char** argv) {
       {"snapshot-text", snapshotTextListsTheRegisters},
       {"snapshot-reads", snapshotReadsTheRealRegisters},
       {"snapshot-bus-failure", snapshotFailsWhenTheBusDoes},
+      {"snapshot-schedule", snapshotIsPrintedAgainAfterTheMonitorAttaches},
       {"press-timer", pressTimerReportsTheHeldTime},
       {"press-timer-at-start", pressTimerIgnoresAPressAlreadyDownAtStart},
       {"epd-power", epdPower},
