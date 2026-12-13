@@ -149,11 +149,11 @@ inline bool readSnapshot(Pm1Snapshot* out) {
   return true;
 }
 
-// Prints the register snapshot to the serial log once, when the best-effort steps first all worked.
-inline void logSnapshotOnce() {
-  static bool logged = false;
-  if (logged) return;
-  logged = true;
+// Prints the register snapshot to the serial log when the best-effort steps have all worked: at once, and
+// twice more later, in case no serial monitor was attached yet (SnapshotSchedule).
+inline void logSnapshotWhenDue() {
+  static SnapshotSchedule schedule;
+  if (!schedule.due(millis())) return;
   Pm1Snapshot snap;
   char line[160];
   if (readSnapshot(&snap)) {
@@ -181,7 +181,7 @@ inline bool ensureBooted() {
     if (!state.essentialReady) return false;
   }
   runOptionalSteps(now);
-  if (state.optionalAllDone()) logSnapshotOnce();
+  if (state.optionalAllDone()) logSnapshotWhenDue();
   return true;
 }
 

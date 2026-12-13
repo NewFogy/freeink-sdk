@@ -38,6 +38,33 @@ inline int formatSnapshot(const Pm1Snapshot& s, char* out, size_t size) {
   return static_cast<int>(length);
 }
 
+// The register snapshot is printed at boot, but that happens a few milliseconds after the board starts, before
+// a serial monitor on the USB port has attached, so the line is lost. It is printed twice more, measured from the
+// first print. Source: our choice (a person opens the monitor within seconds of a flash, not within
+// milliseconds); the first flash checklist reads the line (docs/paperdiy.md, item 20).
+inline constexpr unsigned long SNAPSHOT_REPEAT_MS[2] = {5000, 20000};
+
+class SnapshotSchedule {
+ public:
+  bool due(unsigned long nowMs) {
+    if (!started_) {
+      started_ = true;
+      firstMs_ = nowMs;
+      return true;
+    }
+    if (next_ < 2 && nowMs - firstMs_ >= SNAPSHOT_REPEAT_MS[next_]) {
+      ++next_;
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  bool started_ = false;
+  unsigned long firstMs_ = 0;
+  unsigned next_ = 0;
+};
+
 // Times each button press. update() returns how long the press lasted on the sample that sees the
 // release, and 0 at every other sample. A press already down at the first sample (the click that
 // turned the board on) is not timed.
