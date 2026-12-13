@@ -635,8 +635,14 @@ bool InputManager::takePowerHoldReached() {
 #endif
 
 void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
+#if FREEINK_DEVICE_PAPERDIY
+  // The two side keys are bare switches; the vendor demo filters them at 10 ms (KeyDebounce.h).
+  const bool up = sideKeyDebounce[0].update(currentTime, isDigitalPressed(twoButtonUpPin()));
+  const bool down = sideKeyDebounce[1].update(currentTime, isDigitalPressed(twoButtonDownPin()));
+#else
   const bool up = isDigitalPressed(twoButtonUpPin());
   const bool down = isDigitalPressed(twoButtonDownPin());
+#endif
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
   trackSideKeyFeedback(up, down, currentTime);
   uint8_t auxiliaryState = serviceTouch();

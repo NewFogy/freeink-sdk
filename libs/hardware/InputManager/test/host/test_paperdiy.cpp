@@ -61,6 +61,26 @@ void shortPressesPage() {
   }
 }
 
+// Contact bounce right after a press must not read as a quick release and a second press.
+void contactBounceIsOnePageTurn() {
+  for (unsigned side : {1u, 2u}) {
+    InputManager input;
+    tick(input, 0, 0);
+    tick(input, 100, side);
+    tick(input, 103, 0);  // bounce
+    CHECK(!input.wasAnyPressed());
+    tick(input, 106, side);
+    CHECK(!input.wasAnyPressed());
+    tick(input, 200, side);
+    CHECK(!input.wasAnyPressed());
+    tick(input, 300, 0);  // the real release
+    const auto logical = side == 1 ? InputManager::BTN_UP : InputManager::BTN_DOWN;
+    CHECK(input.wasPressed(logical));
+    tick(input, 400, 0);
+    CHECK(!input.wasAnyPressed());
+  }
+}
+
 void longPressesAreBackAndConfirm() {
   for (unsigned side : {1u, 2u}) {
     InputManager input;
@@ -247,6 +267,7 @@ int main() {
   profile();
   beginTakesOverThePowerButton();
   shortPressesPage();
+  contactBounceIsOnePageTurn();
   longPressesAreBackAndConfirm();
   bothKeysHeldIsPower();
   powerClickIsAOneTickPowerPress();

@@ -10,6 +10,7 @@
 
 #include <Arduino.h>
 #include <BoardConfig.h>
+#include <KeyDebounce.h>
 #include <PressTimeline.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -509,6 +510,7 @@ class InputManager {
   bool powerButtonDown = false;
   bool powerHoldPending = false;
   SideKeyFeedback sideKeyFeedback;
+  freeink::KeyDebounce sideKeyDebounce[2];  // the up pin and the down pin, as read
   freeink::PressTimeline sideKeyTimeline[2] = {
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS),
       freeink::PressTimeline(TWO_BUTTON_HOLD_MS, TWO_BUTTON_HOLD_MS + TWO_BUTTON_HOME_EXTRA_MS)};
