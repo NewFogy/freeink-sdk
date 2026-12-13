@@ -83,7 +83,7 @@ inline bool ensureBooted() {
   if (!wake.valid) wake.valid = readWakeSource(&wake.source);
   // Clear the latch only once it was captured, so a failed read does not lose it.
   const bool wakeHandled = wake.valid && clearWakeSource();
-  ready = wakeHandled && configureAppPowerButton() &&
+  ready = wakeHandled && configureAppPowerButton() && setDownloadHoldToFourSeconds() &&
           // The PM1 only charges when CHG_EN is set, and clears it on every reset.
           updateRegChecked(REG_PWR_CFG, 0, CHG_EN) &&
           // EPD_PWR: plain GPIO, push-pull output. The level is left alone, so a rail

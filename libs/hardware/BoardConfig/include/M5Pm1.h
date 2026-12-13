@@ -89,6 +89,12 @@ constexpr uint8_t BTN_PRESSED = 1 << 0;
 constexpr uint8_t BTN_DOWNLOAD_LOCK = 1 << 7;
 constexpr uint8_t BTN_SINGLE_RESET_DISABLE = 1 << 0;
 constexpr uint8_t BTN_DOUBLE_OFF_DISABLE = 1 << 0;  // in REG_BTN_CFG_2
+// REG_BTN_CFG_1 [4:3] is the long-press delay: 00 = 1 s, 01 = 2 s, 10 = 3 s, 11 = 4 s. A long press
+// makes the PM1 enter download mode. The reset value is 0x2A, so 2 s.
+// Source: M5PM1 datasheet (EN), docs/M5PM1_Datasheet_EN.pdf in github.com/m5stack/M5PM1 at 315d289,
+// BTN_CFG (0x49) on printed pages 23-24 and "PWR_BTN Button" on printed page 26.
+constexpr uint8_t BTN_LONG_MASK = 0x18;
+constexpr uint8_t BTN_LONG_4S = 0x18;
 constexpr uint8_t SYS_CMD_SHUTDOWN = 0xA1;
 
 // EPD_EN is wired to PMIC GPIO0.
@@ -186,6 +192,10 @@ inline bool configureAppPowerButton(uint8_t* configuredValue = nullptr) {
   if (configuredValue) *configuredValue = verify;
   return (verify & (BTN_SINGLE_RESET_DISABLE | BTN_DOWNLOAD_LOCK)) == BTN_SINGLE_RESET_DISABLE;
 }
+
+// Moves the PM1's long-press (download mode) delay to its longest, 4 s, so a 3 s sleep hold ends
+// before the chip resets the ESP into download mode. Other timing fields are kept.
+inline bool setDownloadHoldToFourSeconds() { return updateRegChecked(REG_BTN_CFG_1, BTN_LONG_MASK, BTN_LONG_4S); }
 
 // Stops the PM1 from cutting the power on a quick double press, so both presses
 // reach the firmware as clicks. Shutdown then only happens by command.
