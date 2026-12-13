@@ -8,7 +8,8 @@ import tempfile
 here = Path(__file__).resolve().parent
 hardware = here.parents[2]
 stubs = hardware / "BatteryMonitor/test/host/stubs"
-SCENARIOS = ("healthy", "led-off-at-bring-up", "epd-power", "lit-rail-stays-up", "retries-after-failure", "button-config-failure", "charge-enable-failure", "charger-status-failure", "panel-supply-failure", "display-request-retries", "display-request-gives-up",
+SCENARIOS = ("healthy", "led-off-at-bring-up", "snapshot-text", "snapshot-reads", "snapshot-bus-failure", "press-timer",
+             "press-timer-at-start", "epd-power", "lit-rail-stays-up", "retries-after-failure", "button-config-failure", "charge-enable-failure", "charger-status-failure", "panel-supply-failure", "display-request-retries", "display-request-gives-up",
              "long-press-retried", "wake-read-failure", "charging", "power-button", "power-button-clock-wrap",
              "power-button-broken-bus", "power-button-rate", "power-button-at-start", "double-off-not-fatal", "double-off-disabled", "double-off-retried", "power-button-level", "status-led",
              "status-led-broken-bus")

@@ -119,6 +119,69 @@ void ledIsOffAfterBringUp() {
   CHECK((regs[pm1::REG_PWR_CFG] & pm1::LED_EN) != 0);
 }
 
+// What the first flash prints so the facts marked UNSOURCED can be settled with numbers.
+void snapshotTextListsTheRegisters() {
+  freeink::Pm1Snapshot snap;
+  snap.pwrSrc = 0x01;
+  snap.wakeSrc = 0x04;
+  snap.pwrCfg = 0x0F;
+  snap.gpioIn = 0x08;
+  snap.btnStatus = 0x80;
+  snap.btnCfg1 = 0x3B;
+  snap.btnCfg2 = 0x01;
+  char text[160];
+  const int length = freeink::formatSnapshot(snap, text, sizeof(text));
+  CHECK(length > 0 && static_cast<size_t>(length) == std::strlen(text));
+  CHECK(std::strcmp(text,
+                    "PM1 pwr_src=0x01 wake=0x04 pwr_cfg=0x0F gpio_in=0x08 btn_status=0x80 btn_cfg1=0x3B "
+                    "btn_cfg2=0x01") == 0);
+  char tiny[8];
+  CHECK(freeink::formatSnapshot(snap, tiny, sizeof(tiny)) > 0);  // cut, never overrun
+  CHECK(std::strlen(tiny) == 7);
+}
+
+void snapshotReadsTheRealRegisters() {
+  regs[pm1::REG_PWR_SRC] = 0x02;
+  regs[pm1::REG_PWR_CFG] = 0x1F;
+  regs[pm1::REG_GPIO_IN] = 0x08;
+  regs[pm1::REG_BTN_STATUS] = 0x01;
+  regs[pm1::REG_BTN_CFG_1] = 0x2A;
+  regs[pm1::REG_BTN_CFG_2] = 0x00;
+  freeink::Pm1Snapshot snap;
+  CHECK(board::readSnapshot(&snap));
+  CHECK(snap.pwrSrc == 0x02 && snap.pwrCfg == 0x1F && snap.gpioIn == 0x08);
+  CHECK(snap.btnStatus == 0x01 && snap.btnCfg2 == 0x00);
+  CHECK((snap.btnCfg1 & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);  // bring-up already moved the delay
+  CHECK(!board::readSnapshot(nullptr));
+}
+
+void snapshotFailsWhenTheBusDoes() {
+  CHECK(board::ensureBooted());
+  failReadsOfReg = pm1::REG_GPIO_IN;
+  freeink::Pm1Snapshot snap;
+  CHECK(!board::readSnapshot(&snap));
+}
+
+// How long each power button press lasted, for the log: the numbers that settle the hold timings.
+void pressTimerReportsTheHeldTime() {
+  freeink::PressTimer timer;
+  CHECK(timer.update(0, false) == 0);
+  CHECK(timer.update(100, true) == 0);
+  CHECK(timer.update(2600, true) == 0);
+  CHECK(timer.update(3100, false) == 3000);  // reported once, on release
+  CHECK(timer.update(3200, false) == 0);
+  CHECK(timer.update(4000, true) == 0);
+  CHECK(timer.update(4050, false) == 50);
+}
+
+void pressTimerIgnoresAPressAlreadyDownAtStart() {
+  freeink::PressTimer timer;
+  CHECK(timer.update(0, true) == 0);  // the click that turned the board on
+  CHECK(timer.update(900, false) == 0);
+  CHECK(timer.update(1000, true) == 0);
+  CHECK(timer.update(1200, false) == 200);
+}
+
 void epdPower() {
   regs[pm1::REG_GPIO_OUT] = 0xA0;  // other outputs must survive
   CHECK(board::setEpdPower(true));
@@ -422,6 +485,11 @@ int main(int argc, char** argv) {
   const Entry entries[] = {
       {"healthy", healthy},
       {"led-off-at-bring-up", ledIsOffAfterBringUp},
+      {"snapshot-text", snapshotTextListsTheRegisters},
+      {"snapshot-reads", snapshotReadsTheRealRegisters},
+      {"snapshot-bus-failure", snapshotFailsWhenTheBusDoes},
+      {"press-timer", pressTimerReportsTheHeldTime},
+      {"press-timer-at-start", pressTimerIgnoresAPressAlreadyDownAtStart},
       {"epd-power", epdPower},
       {"lit-rail-stays-up", litRailStaysUp},
       {"retries-after-failure", retriesAfterFailure},
