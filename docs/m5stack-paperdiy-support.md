@@ -7,10 +7,60 @@ microphone (the RTC is not yet confirmed on the schematic). Input is two side ke
 plus a power button that only the M5PM1 power chip sees. The battery is 140 mAh and
 M5Stack quotes about 41 mA typical draw, peaking at 161 mA.
 
-Pin sources: M5GFX `board_M5PaperDIY` autodetect and M5Unified's board tables.
+Pin sources: M5GFX `board_M5PaperDIY` autodetect and M5Unified's board tables (see Sources below).
 `libs/hardware/BoardPaperDIY/test/host/test_m5gfx_parity.py` compares them with
 this profile at a pinned release, so a pin M5Stack corrects shows up as a test
 failure.
+
+## Sources
+
+Every hardware fact, protocol convention and number the behavior depends on has to name where it
+comes from. A fact with no source is written `UNSOURCED: <what would settle it>` in the code and is
+listed as open in the table below. Accepted sources: a file and line in a pinned reference, a vendor
+document with its page, the owner's spec or decision, or a measurement with its date and method.
+`scripts/quality/check_sources.py` in the firmware repository checks this for the constant files.
+
+Pinned references (the clones sit next to the firmware repositories and are checked out at these ids):
+
+| Reference | Pinned at | Used for |
+|---|---|---|
+| M5GFX, github.com/m5stack/M5GFX | tag 0.3.1, `504242a08f9f0518455596316cd83e92c66aeb10` (2026-11-29) | panel pins, bus speed, panel size, PM1 power-on sequence (`src/board_detect/m5/generated/esp32s3_board_data.hpp:424-444, 1229-1244`, `src/board_detect/m5/pmic_ops.hpp:192-199`) |
+| M5Unified, github.com/m5stack/M5Unified | tag 0.3.1, `fb20bf98cf73416bf15e004cd4b2237972900f7d` | PM1 register and bit names (`src/utility/power/M5PM1_Class.inl:16-50`), side keys (`src/M5Unified.inl:2009-2011`, `3135-3138`), charger pin (`src/utility/Power_Class.inl:4052-4057`), SD pins (`src/M5Unified.inl:229`) |
+| M5PM1 library and datasheet, github.com/m5stack/M5PM1 | `315d2899c863ae34b59197392b9f4c59490751ef` (2026-10-29) | the button registers 0x48 to 0x4A, long-press delay, reset values: `docs/M5PM1_Datasheet_EN.pdf` (printed pages 23-24, 26) and `src/M5PM1.h:306-330` |
+| M5PaperDIY-UserDemo, github.com/m5stack/M5PaperDIY-UserDemo | `71748ca831af4c67b18d63822fda45d1a2a1a739` (2026-10-29) | the vendor's own bring-up order and key use |
+| M5Stack PaperDIY page, docs.m5stack.com/en/core/PaperDIY_Assembly_Kit | read 2026-12-13 (search result only) | specs, battery size, the schematic link. The schematic PDF itself has **not** been opened yet, so anything only it can settle (the LED wiring, the button wiring) is UNSOURCED |
+
+### Facts and their sources
+
+Status: **vendor** = a vendor file we can name; **owner** = the owner's decision;
+**choice** = our engineering choice, not a hardware fact; **UNSOURCED** = open, settle it on the device
+(first flash checklist in the firmware's `docs/paperdiy.md`) or on the schematic.
+
+| Fact | Where used | Source | Status |
+|---|---|---|---|
+| PM1 address 0x6E | `M5Pm1.h` `ADDR` | M5Unified `src/utility/power/M5PM1_Class.hpp:15` | vendor |
+| PM1 on SDA41 / SCL42 | `M5Pm1.h` | M5GFX `esp32s3_board_data.hpp:440-441` | vendor |
+| PWR_CFG 0x06 bits CHG_EN, DCDC_EN, LDO_EN, BOOST_EN, LED_EN | `M5Pm1.h` | M5Unified `M5PM1_Class.inl:45-49`; datasheet | vendor |
+| Shutdown command 0xA1 in SYS_CMD 0x0C | `M5Pm1.h` | M5Unified `M5PM1_Class.inl:50`; `src/M5PM1.h:374-378` | vendor |
+| Button status 0x48: bit 7 event (read-clear), bit 0 level | `M5Pm1.h` | datasheet "BTN_Status (0x48)"; `src/M5PM1.h:306-312` | vendor |
+| Button config 0x49: bit 7 download lock, bit 0 single-click reset off | `M5Pm1.h` | datasheet "BTN_CFG (0x49)"; `src/M5PM1.h:313-323` | vendor |
+| Button config 2, 0x4A bit 0: double-click power-off off | `M5Pm1.h` | datasheet "BTN_CFG_2 (0x4A)"; `src/M5PM1.h:324-328` | vendor |
+| Long press (download mode) is 2 s after reset, set by 0x49 bits 4:3 (11 = 4 s) | `M5Pm1.h` `BTN_LONG_*` | datasheet "BTN_CFG (0x49), Default 0x2A" and "PWR_BTN Button" | vendor |
+| EPD_PWR is PM1 GPIO2, plain push-pull output, high = on, 10 ms settle | `PaperDiyBoard.h` | M5GFX `pmic_ops.hpp:192-199` | vendor |
+| Charger status is PM1 GPIO3, low = charging | `PaperDiyBoard.h` | M5Unified `Power_Class.inl:4052-4057` | vendor |
+| Side keys: key A GPIO4, key B GPIO3, active low | `BoardConfig.h` | M5Unified `M5Unified.inl:2009-2011`, `3135-3138` | vendor |
+| Which physical key (top or bottom) is A or B | `BoardConfig.h` | none | UNSOURCED: first flash item 3 |
+| Panel rotation 0 is the native landscape, rotation 2 is upside down | `BoardConfig.h`, orientation rule | M5GFX ships the device portrait (`rotation_offset = 3`, `esp32s3_board_data.hpp:1240`); our rotation numbers are our own | UNSOURCED: first flash item 2 |
+| The red LED is on the PM1 LED_EN pin, switched by PWR_CFG bit 4 | `PaperDiyBoard.h` `setStatusLed` | the bit is real (M5Unified `M5PM1_Class.inl:119-123`); that the red LED sits on that pin is not in any file we read | UNSOURCED: schematic, first flash item 6 |
+| Power button sampled every 40 ms | `PaperDiyBoard.h` `BUTTON_SAMPLE_MS` | none (an engineering choice; each PM1 read costs paced I2C transactions) | choice |
+| Bring-up retried after 1 s | `PaperDiyBoard.h` `BOOT_RETRY_MS` | none | choice |
+| `CHG_EN` must be set after each reset or the cell does not charge | `PaperDiyBoard.h` | datasheet "Auto-clears on download mode or reset events" (`src/M5PM1.h:123-133`) | vendor |
+| Whether a read-back of `CHG_EN` proves charging | `PaperDiyBoard.h` | none | UNSOURCED: first flash item 9 |
+| Hold marks 0.65 s, 1.65 s and the 3 s sleep hold | `ControlTimings.h` | the owner's spec (`SPEC-draft.md`, R6) | owner |
+| 15 min idle, 3 min locked sleep, 5 min Wi-Fi idle | settings, `SyncSession` | the owner's spec (`SPEC-draft.md`, R6, R2, Decided 1) | owner |
+
+When the first flash measures a fact, replace its `UNSOURCED` with the measurement: what was seen,
+the date, and how.
 
 ## Display
 
@@ -55,7 +105,8 @@ key). Which physical key is A or B follows the vendor demo and has not been conf
 against the printed key positions.
 
 `ensureBooted()` takes the power button over: the PM1's single-click reset is disabled so
-clicks reach the firmware, and its hardware long-hold download escape is kept. It sets
+clicks reach the firmware, and its hardware long-hold download escape is kept, with its delay moved
+from the 2 s reset default to the 4 s maximum so the 3 s sleep hold ends first. It sets
 `CHG_EN` (the PM1 clears it on every reset and only charges while it is
 set), and configures the two PM1 GPIOs below. A failed bring-up is retried after one
 second rather than cached. After a good bring-up it also tries, once and without failing
@@ -76,7 +127,7 @@ Shutdown is `m5pm1::requestShutdown()`.
   charger status pin, not from "cable present".
 - **microSD** over SPI: SCK39, MISO40, MOSI38, CS47. Card detect (GPIO48) is not
   used. There is no SD power gate.
-- **Not supported:** touch, RTC, IMU, buzzer, frontlight, status LED. The two
+- **Not supported:** touch, RTC, IMU, buzzer, frontlight. The two
   12-pin FPC expansion connectors (I2S and SPI) are not configured.
 
 ## Pending hardware validation
