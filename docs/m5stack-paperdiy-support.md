@@ -104,14 +104,26 @@ layout. In either layout, a short press pages and a hold is back (up key) or con
 key). Which physical key is A or B follows the vendor demo and has not been confirmed
 against the printed key positions.
 
-`ensureBooted()` takes the power button over: the PM1's single-click reset is disabled so
-clicks reach the firmware, and its hardware long-hold download escape is kept, with its delay moved
-from the 2 s reset default to the 4 s maximum so the 3 s sleep hold ends first. It sets
-`CHG_EN` (the PM1 clears it on every reset and only charges while it is
-set), and configures the two PM1 GPIOs below. A failed bring-up is retried after one
-second rather than cached. After a good bring-up it also tries, once and without failing
-the boot, to disable the PM1's double-click power-off so two quick presses reach the
-firmware as two clicks.
+`ensureBooted()` has two tiers. The **essential** tier sets up EPD_PWR (PM1 GPIO2) as a push-pull
+output; if that fails nothing can be drawn, so the whole bring-up is retried after one second, and the
+display asks up to three times at start-up and logs an error line if the supply never comes up. The
+**best-effort** tier has its own done flag per step and is retried about once a second until it works,
+so a register that will not take its value never keeps the panel dark: capture and clear the wake
+source, take the power button over (the single-click reset is disabled so clicks reach the firmware),
+move the chip's long-press (download mode) delay from 2 s to 4 s, set `CHG_EN` (the PM1 clears it on
+every reset and only charges while it is set), set up the charger status pin, and disable the PM1's
+double-click power-off so two quick presses reach the firmware as two clicks. The chip's long-hold
+download escape is kept. The LED bit is cleared once at the first bring-up, because the PM1 keeps
+PWR_CFG across a reflash.
+
+Every PM1 transfer holds the I2C bus lock (`I2cBusLock.h`, compiled in and enabled for the PaperDIY),
+because arduino-esp32 3.3.11 `Wire` locks only its setup calls, and the main loop polls the power
+button while the render task can read the battery. The two side keys go through a 10 ms lockout
+(`KeyDebounce.h`) so contact bounce does not read as a quick release and a second press.
+
+On the first flash the serial log gets one `[PM1]` line with the registers 0x04, 0x05 (as captured at
+boot), 0x06, 0x12 and 0x48 to 0x4A, and a `[PWR]` line with the length of every power button press.
+Paste those numbers into the facts table above.
 
 | PM1 pin | Use |
 |---|---|
