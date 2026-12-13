@@ -19,6 +19,9 @@
 namespace freeink {
 namespace paperdiy {
 
+// Source: M5GFX src/board_detect/m5/pmic_ops.hpp:192-199 (GPIO2 = mask 0x04, function field 0x30 in 0x16);
+// M5Unified src/utility/power/Power_Class.inl:4052-4057 (charger status on PM1 GPIO3, low = charging);
+// two bits per GPIO and pull code 01 = pull-up: datasheet GPIO registers, src/M5PM1.h:193-206.
 constexpr uint8_t EPD_PWR_PIN = 1 << 2;       // PM1 GPIO2 -> EPD_PWR
 constexpr uint8_t EPD_PWR_FUNC_MASK = 0x30;   // GPIO2 function field in REG_GPIO_FUNC0 (0 = plain GPIO)
 constexpr uint8_t CHG_STAT_PIN = 1 << 3;      // PM1 GPIO3 <- charger status, low = charging
@@ -26,9 +29,10 @@ constexpr uint8_t CHG_STAT_FUNC_MASK = 0xC0;  // GPIO3 function field
 constexpr uint8_t CHG_STAT_PULL_MASK = 0xC0;  // GPIO3 field in REG_GPIO_PULL0
 constexpr uint8_t CHG_STAT_PULL_UP = 0x40;
 
-constexpr unsigned long BOOT_RETRY_MS = 1000;   // a failed bring-up is retried, but not on every call
-constexpr unsigned long BUTTON_SAMPLE_MS = 40;  // each PM1 read costs paced I2C transactions; a tap lasts longer
-constexpr unsigned long EPD_POWER_SETTLE_MS = 10;
+// A failed bring-up is retried, but not on every call.
+constexpr unsigned long BOOT_RETRY_MS = 1000;      // Source: our choice
+constexpr unsigned long BUTTON_SAMPLE_MS = 40;     // Source: our choice. Each PM1 read costs paced I2C transactions
+constexpr unsigned long EPD_POWER_SETTLE_MS = 10;  // Source: M5GFX pmic_ops.hpp:198 (delay_ms(10) after EPD_PWR)
 
 // Wake source the PM1 latched before the firmware cleared it. Read once so the
 // consumer can still tell how the board woke.

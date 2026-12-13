@@ -12,7 +12,7 @@ namespace freeink {
 
 // How long the button is held to ask for sleep. The PM1's own long-press (download
 // mode) is longer, but its length is not published: confirm on the device.
-constexpr unsigned long POWER_HOLD_MS = 3000;
+constexpr unsigned long POWER_HOLD_MS = 3000;  // Source: owner spec R6 (SPEC-draft.md, hold about 3 s to sleep)
 
 struct PowerButtonEvents {
   bool pressStarted = false;  // went down on this sample

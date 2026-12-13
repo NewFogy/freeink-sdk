@@ -20,13 +20,15 @@
 namespace freeink {
 namespace m5pm1 {
 
-constexpr uint8_t ADDR = 0x6E;
+constexpr uint8_t ADDR = 0x6E;  // Source: M5Unified src/utility/power/M5PM1_Class.hpp:15 (tag 0.3.1)
 
 // Internal I2C bus (PMIC + co-resident peripherals). PaperColor: SDA3/SCL2.
 // Paper Mono: SDA47/SCL48 (G47_SYS_SDA/G48_SYS_SCL, shared with the IOE1,
 // RX8130 RTC and FT6336 touch); its GPIO2/3 are KEY1/KEY2, so the PaperColor
 // default there would put Wire on button pins and kill the whole bus.
 // PaperDIY: SDA41/SCL42 (SYS_SDA/SYS_SCL, the same internal pair as the PaperS3).
+// Source: for the PaperDIY, M5GFX src/board_detect/m5/generated/esp32s3_board_data.hpp:440-441 (tag 0.3.1).
+// The other boards' pins are upstream FreeInk's and are not re-checked here.
 #ifndef FREEINK_M5PM1_SDA
 #if FREEINK_DEVICE_PAPERMONO
 #define FREEINK_M5PM1_SDA 47
@@ -49,7 +51,9 @@ constexpr int SDA = FREEINK_M5PM1_SDA;
 constexpr int SCL = FREEINK_M5PM1_SCL;
 constexpr uint32_t I2C_HZ = 100000;
 
-// --- registers (official M5PM1 datasheet) ---
+// --- registers ---
+// Source: the M5PM1 register map, docs/M5PM1_Datasheet_EN.pdf and src/M5PM1.h in github.com/m5stack/M5PM1
+// at 315d289; names and values cross-checked with M5Unified src/utility/power/M5PM1_Class.inl:16-50 (tag 0.3.1).
 constexpr uint8_t REG_PWR_CFG = 0x06;   // [3]BOOST_EN [2]LDO_EN [1]DCDC_EN [0]CHG_EN
                                         // auto-clears to 0 on reset/download/shutdown
 constexpr uint8_t REG_WAKE_SRC = 0x05;  // latched wake source; write 0 to clear
@@ -74,6 +78,9 @@ constexpr uint8_t REG_NEO_CFG = 0x50;     // PM1's own NeoPixel engine: [6]refre
                                           // 0x00 = M5PM1::disableLeds(): engine off, ESP owns chain
 
 // --- PWR_CFG (0x06) bits ---
+// Source: M5Unified M5PM1_Class.inl:45-49 and the datasheet PWR_CFG entry (src/M5PM1.h:123-133). The comments
+// naming PaperColor and Paper Mono are upstream FreeInk's and are not re-checked here. That the PaperDIY red LED
+// sits on LED_EN is UNSOURCED: the schematic has not been opened (first flash checklist item 6).
 constexpr uint8_t CHG_EN = 1 << 0;    // battery charge enable
 constexpr uint8_t DCDC_EN = 1 << 1;   // 5V DCDC
 constexpr uint8_t LDO_EN = 1 << 2;    // 3.3V LDO = WS2812 RGB rail (+ green indicator LED)
@@ -81,6 +88,8 @@ constexpr uint8_t BOOST_EN = 1 << 3;  // 5VINOUT / Grove boost
 constexpr uint8_t LED_R_EN = 1 << 4;  // Paper Mono: red leg of the discrete RGB LED
 constexpr uint8_t LED_EN = LED_R_EN;  // PaperDIY: the single red LED (LED_EN pin)
 
+// Source: wake bits M5Unified M5PM1_Class.hpp:162-163 and src/M5PM1.h:111-119; HOLD_CFG bit 5 src/M5PM1.h:135-138;
+// button bits and SYS_CMD datasheet BTN_Status, BTN_CFG, BTN_CFG_2 and SYS_CMD (src/M5PM1.h:306-328, 374-378).
 constexpr uint8_t WAKE_PWR_BUTTON = 1 << 2;
 constexpr uint8_t WAKE_EXTERNAL = 1 << 5;
 constexpr uint8_t LDO_HOLD = 1 << 5;
@@ -97,7 +106,9 @@ constexpr uint8_t BTN_LONG_MASK = 0x18;
 constexpr uint8_t BTN_LONG_4S = 0x18;
 constexpr uint8_t SYS_CMD_SHUTDOWN = 0xA1;
 
-// EPD_EN is wired to PMIC GPIO0.
+// UNSOURCED: "EPD_EN on PMIC GPIO0" is upstream FreeInk's PaperColor wiring. It is not used on the PaperDIY, whose
+// EPD_PWR is GPIO2 (PaperDiyBoard.h), and has not been re-checked. GPIO_WAKE_MASK is the five PM1 GPIOs, bits 4:0
+// (datasheet GPIO_WAKE_EN, src/M5PM1.h:214).
 constexpr uint8_t GPIO0 = 1 << 0;
 constexpr uint8_t GPIO_WAKE_MASK = 0x1F;
 
@@ -123,6 +134,7 @@ inline void beginBus() {
 // multi-byte values as one burst; without the pause after the pointer write
 // the slave serves stale data (e.g. VBAT reading 150 mV), and without burst
 // reads the two halves of a 16-bit value come from different sample windows.
+// Source: the M5PM1 library pads reads and writes the same way: src/M5PM1_i2c_compat.h:21-25 (500 us).
 constexpr uint32_t XFER_DELAY_US = 500;
 
 inline bool writeReg(uint8_t reg, uint8_t value) {
