@@ -110,13 +110,22 @@ inline void runOptionalSteps(unsigned long nowMs) {
   state.optionalTried = true;
   state.optionalTryMs = nowMs;
   using namespace m5pm1;
+  // The button take-over and the long-press delay go together, and go first: until the delay is moved the PM1
+  // resets the board into download mode at 2 s, before the 3 s sleep hold (M5Pm1.h, BTN_LONG_4S).
+  if (!state.buttonDone) {
+    state.buttonDone = configureAppPowerButton() && setDownloadHoldToFourSeconds();
+    // Said once, so a retry every second does not flood the log.
+    static bool warned = false;
+    if (!state.buttonDone && !warned) {
+      warned = true;
+      Serial.printf(
+          "[PM1] WARNING: the long-press delay is not set yet; a 2 s hold resets the board into download mode\n");
+    }
+  }
   // The PM1 keeps PWR_CFG across a reflash, so an LED left on by the last firmware would stay on. Once
   // only: a retry must not cut a pattern that is running.
   if (firstPass) updateReg(REG_PWR_CFG, LED_EN, 0);
   if (!state.wakeDone) state.wakeDone = captureAndClearWakeSource();
-  // The button take-over and the long-press delay go together: the delay is what keeps the 3 s sleep
-  // hold under the chip's download-mode hold (M5Pm1.h, BTN_LONG_4S).
-  if (!state.buttonDone) state.buttonDone = configureAppPowerButton() && setDownloadHoldToFourSeconds();
   // The PM1 only charges when CHG_EN is set, and clears it on every reset.
   if (!state.chargeEnableDone) state.chargeEnableDone = updateRegChecked(REG_PWR_CFG, 0, CHG_EN);
   if (!state.chargeStatusDone) state.chargeStatusDone = setUpChargerStatusPin();

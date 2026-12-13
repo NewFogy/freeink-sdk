@@ -24,6 +24,11 @@ namespace {
 // how M5GFX/LovyanGFX use global device objects.
 const LgfxEpdPowerHooks* g_hooks = nullptr;
 
+// False once the board's power setup failed. LovyanGFX ignores a bus init() that returns false and carries on, and
+// a refresh on a bus that was never set up waits for a completion that never comes (a hang or a watchdog reboot
+// loop). So every draw is skipped instead, and the screen stays dark with the error already logged.
+bool g_panelUsable = true;
+
 // Bus subclass that defers the board's power topology to injected hooks. Matches
 // the two override points LovyanGFX exposes: init() (pin setup) and
 // powerControl() (rail up/down), guarding the _pwr_on state itself. A board
@@ -33,7 +38,11 @@ const LgfxEpdPowerHooks* g_hooks = nullptr;
 class FreeInkBusEPD : public lgfx::Bus_EPD {
  public:
   bool init() override {
-    if (g_hooks && g_hooks->prepare && !g_hooks->prepare()) return false;
+    if (g_hooks && g_hooks->prepare && !g_hooks->prepare()) {
+      g_panelUsable = false;
+      return false;
+    }
+    g_panelUsable = true;
     return lgfx::Bus_EPD::init();
   }
 
@@ -228,7 +237,7 @@ lgfx::epd_mode::epd_mode_t g_lastBaseEpdMode = lgfx::epd_mode::epd_fast;
 bool lastPushUsedCleanBank() { return g_lastBaseEpdMode == lgfx::epd_mode::epd_text; }
 
 void pushCanvas(lgfx::epd_mode::epd_mode_t epdMode) {
-  if (!g_canvas) return;
+  if (!g_canvas || !g_panelUsable) return;
   g_dev.waitDisplay();
   g_dev.setEpdMode(epdMode);
   g_canvas->pushSprite(0, 0);  // commits to the panel; Panel_EPD runs the refresh
@@ -265,7 +274,7 @@ void pushCanvas(lgfx::epd_mode::epd_mode_t epdMode) {
 // Either way this writes the panel's own buffer and not the canvas, so the frame
 // the caller is about to push survives untouched.
 void normalizeForCleanBank() {
-  if (!g_cleanBankNeedsFreshBackground || !lastPushUsedCleanBank()) return;
+  if (!g_panelUsable || !g_cleanBankNeedsFreshBackground || !lastPushUsedCleanBank()) return;
   const auto bank = g_noDriveBankAvailable ? lgfx::epd_mode::epd_fastest : lgfx::epd_mode::epd_fast;
   g_dev.waitDisplay();
   g_dev.setEpdMode(bank);
@@ -321,7 +330,7 @@ void LgfxEpdDriver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   if (epdMode == lgfx::epd_mode::epd_text) normalizeForCleanBank();
   g_lastBaseEpdMode = epdMode;
   pushCanvas(g_lastBaseEpdMode);
-  if (turnOff) g_dev.sleep();
+  if (turnOff && g_panelUsable) g_dev.sleep();
 #else
   (void)fb;
   (void)mode;
@@ -377,7 +386,7 @@ void LgfxEpdDriver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, co
   // while display() maps HALF/FULL to epd_text, so a page refreshed with either
   // of those flashed when its AA pass ran.
   pushCanvas(g_lastBaseEpdMode);
-  if (turnOff) g_dev.sleep();
+  if (turnOff && g_panelUsable) g_dev.sleep();
 #else
   (void)fb;
   (void)turnOff;
@@ -397,7 +406,7 @@ void LgfxEpdDriver::cleanupGrayscaleBuffers(EpdBus& bus, const uint8_t* bw) {
 void LgfxEpdDriver::deepSleep(EpdBus& bus) {
   (void)bus;
 #if FREEINK_DRIVER_LGFX_EPD
-  g_dev.sleep();
+  if (g_panelUsable) g_dev.sleep();
 #endif
 }
 
