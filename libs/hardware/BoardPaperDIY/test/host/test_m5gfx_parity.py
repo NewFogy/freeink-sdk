@@ -24,6 +24,7 @@ M5GFX_TAG = "0.3.1"
 M5UNIFIED_TAG = "0.3.1"
 M5GFX_DATA_PATH = "src/board_detect/m5/generated/esp32s3_board_data.hpp"
 M5UNIFIED_TABLE_PATH = "src/M5Unified.inl"
+M5UNIFIED_PM1_PATH = "src/utility/power/M5PM1_Class.inl"
 
 HARDWARE = Path(__file__).resolve().parents[3]
 PINS_HEADER = HARDWARE / "BoardPaperDIY/include/BoardPaperDIYPins.h"
@@ -136,6 +137,66 @@ class M5UnifiedParityTest(unittest.TestCase):
         self.assertIsNotNone(match, "PaperDIY SD pins not found in the board profile")
         ours = tuple(int(v) for v in match.groups())  # sclk, miso, mosi, cs
         self.assertEqual(ours, (sclk, miso, mosi, cs))
+
+
+def hex_constants(text, prefix):
+    """NAME -> value for `constexpr ... PREFIXNAME = 0x..;` or `= 1 << n;` lines."""
+    found = {}
+    for name, value in re.findall(rf"constexpr\s+(?:const\s+)?\w+\s+{prefix}(\w+)\s*=\s*([^;]+);", text):
+        value = value.strip()
+        shift = re.fullmatch(r"1\s*<<\s*(\d+)", value)
+        if shift:
+            found[name] = 1 << int(shift.group(1))
+        elif re.fullmatch(r"0[xX][0-9A-Fa-f]+|\d+", value):
+            found[name] = int(value, 0)
+    return found
+
+
+class M5Pm1RegisterParityTest(unittest.TestCase):
+    """The PM1 registers and bits we use must be the ones M5Unified uses (tag 0.3.1)."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = fetch("M5UNIFIED_DIR", "M5Unified", M5UNIFIED_TAG, M5UNIFIED_PM1_PATH)
+        cls.theirs_regs = hex_constants(text, "M5PM1_REG_")
+        cls.theirs_cfg = hex_constants(text, "M5PM1_PWR_CFG_")
+        cls.theirs_cmd = hex_constants(text, "M5PM1_SYS_CMD_")
+        ours = PM1_HEADER.read_text()
+        cls.ours_regs = hex_constants(ours, "REG_")
+        cls.ours_bits = hex_constants(ours, "")
+
+    # our name -> M5Unified's name
+    REGISTERS = {
+        "WAKE_SRC": "WAKE_SRC",
+        "PWR_CFG": "PWR_CFG",
+        "I2C_CFG": "I2C_CFG",
+        "WDT_CNT": "WDT_CNT",
+        "SYS_CMD": "SYS_CMD",
+        "GPIO_MODE": "GPIO_MODE",
+        "GPIO_OUT": "GPIO_OUT",
+        "GPIO_IN": "GPIO_IN",
+        "GPIO_DRV": "GPIO_DRV",
+        "GPIO_PULL0": "GPIO_PUPD0",
+        "GPIO_FUNC0": "GPIO_FUNC0",
+        "PWM0_DUTY_L": "PWM0_L",
+        "PWM_FREQ_L": "PWM_FREQ_L",
+        "PWR_SRC": "PWR_SRC",
+    }
+
+    def test_register_addresses(self):
+        for ours, theirs in self.REGISTERS.items():
+            with self.subTest(register=ours):
+                self.assertEqual(self.ours_regs[ours], self.theirs_regs[theirs])
+
+    def test_power_config_bits(self):
+        for name in ("CHG_EN", "DCDC_EN", "LDO_EN", "BOOST_EN"):
+            with self.subTest(bit=name):
+                self.assertEqual(self.ours_bits[name], self.theirs_cfg[name])
+        # Bit 4: M5Unified calls it LED_EN. M5Pm1.h names it LED_R_EN and aliases LED_EN to it for the PaperDIY.
+        self.assertEqual(self.ours_bits["LED_R_EN"], self.theirs_cfg["LED_EN"])
+
+    def test_shutdown_command(self):
+        self.assertEqual(self.ours_bits["SYS_CMD_SHUTDOWN"], self.theirs_cmd["SHUTDOWN"])
 
 
 if __name__ == "__main__":
