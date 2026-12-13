@@ -148,6 +148,21 @@ inline bool setEpdPower(bool enabled) {
 
 inline bool enableEpdPower() { return setEpdPower(true); }
 
+// Attempts the display makes to get the panel supply at start-up. Source: our choice. One try is
+// not enough because ensureBooted() will not touch a PM1 that just failed for BOOT_RETRY_MS.
+constexpr int EPD_POWER_ATTEMPTS = 3;
+
+// What the display asks for once at start-up: the panel supply, with a pause and another go after
+// a failure, so a PM1 that was still busy does not leave the panel dark for the whole session.
+// Blocks for at most (EPD_POWER_ATTEMPTS - 1) * BOOT_RETRY_MS.
+inline bool enableEpdPowerWithRetries() {
+  for (int attempt = 1;; ++attempt) {
+    if (enableEpdPower()) return true;
+    if (attempt >= EPD_POWER_ATTEMPTS) return false;
+    delay(BOOT_RETRY_MS);
+  }
+}
+
 // Charger status. Returns false when the PM1 could not be read, so a bus error is
 // never reported as "not charging".
 inline bool readCharging(bool* charging) {

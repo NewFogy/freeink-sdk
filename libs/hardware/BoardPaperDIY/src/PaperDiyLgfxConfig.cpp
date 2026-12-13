@@ -9,7 +9,12 @@ namespace {
 // EPD_PWR is a PM1 GPIO, so it is raised before the bus runs its own sequence
 // for the ESP-side rails. powerOn and powerOff stay null: the stock sequence
 // handles the boost converter and panel signals.
-bool prepareEpdPower() { return freeink::paperdiy::enableEpdPower(); }
+bool prepareEpdPower() {
+  const bool ok = freeink::paperdiy::enableEpdPowerWithRetries();
+  // Without the panel supply the screen stays blank, so say so where the serial log shows it.
+  if (!ok) Serial.printf("[EPD] ERROR: the panel supply (PM1 GPIO2) could not be switched on; the screen stays dark\n");
+  return ok;
+}
 
 }  // namespace
 
