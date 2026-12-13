@@ -38,6 +38,7 @@ jobs:
         run: |
           sh libs/hardware/InputManager/test/host/run_press_timeline.sh
           sh libs/hardware/InputManager/test/host/run_power_button_tracker.sh
+          sh libs/hardware/InputManager/test/host/run_key_debounce.sh
 
       - name: PaperDIY display wiring and profile
         run: sh libs/hardware/BoardPaperDIY/test/host/run_config.sh
