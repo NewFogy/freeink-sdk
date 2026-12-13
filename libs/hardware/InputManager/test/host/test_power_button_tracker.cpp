@@ -85,6 +85,39 @@ void aFailedReadDuringALongPressDoesNotLoseTheMark() {
   CHECK(t.update(100 + HOLD + 50, true, true).holdReached);
 }
 
+// If every read around the hold mark failed and the next good read already shows the button
+// released, the owner still held it long enough to ask for sleep. Report it on that release.
+void aHoldThatEndedInsideFailedReadsIsStillReported() {
+  PowerButtonTracker t;
+  t.update(0, false, true);
+  t.update(100, true, true);
+  CHECK(quiet(t.update(HOLD, true, false)));
+  CHECK(quiet(t.update(HOLD + 400, true, false)));
+  const PowerButtonEvents release = t.update(100 + HOLD + 600, false, true);
+  CHECK(release.holdReached);
+  CHECK(!release.clicked);
+  CHECK(quiet(t.update(100 + HOLD + 700, false, true)));  // and only once
+}
+
+void aHoldReportedWhileDownIsNotReportedAgainOnRelease() {
+  PowerButtonTracker t;
+  t.update(0, false, true);
+  t.update(100, true, true);
+  CHECK(t.update(100 + HOLD, true, true).holdReached);
+  const PowerButtonEvents release = t.update(100 + HOLD + 300, false, true);
+  CHECK(!release.holdReached);
+  CHECK(!release.clicked);
+}
+
+void aShortPressNeverReportsAHold() {
+  PowerButtonTracker t;
+  t.update(0, false, true);
+  t.update(100, true, true);
+  const PowerButtonEvents release = t.update(400, false, true);
+  CHECK(release.clicked);
+  CHECK(!release.holdReached);
+}
+
 void worksAcrossTheMillisWrap() {
   constexpr unsigned long NEAR_WRAP = static_cast<unsigned long>(-1000);
   PowerButtonTracker t;
@@ -112,6 +145,9 @@ int main() {
   twoPressesGiveTwoClicks();
   aFailedReadChangesNothing();
   aFailedReadDuringALongPressDoesNotLoseTheMark();
+  aHoldThatEndedInsideFailedReadsIsStillReported();
+  aHoldReportedWhileDownIsNotReportedAgainOnRelease();
+  aShortPressNeverReportsAHold();
   worksAcrossTheMillisWrap();
   downFollowsTheButton();
   std::puts("power button tracker: all checks passed");
