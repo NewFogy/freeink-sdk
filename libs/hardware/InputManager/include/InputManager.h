@@ -394,6 +394,7 @@ class InputManager {
   uint8_t getDigitalState() const;
   void updateConfirmBackHold(unsigned long currentTime);
   void updateConfirmPowerHold(unsigned long currentTime);
+  void readTwoButtonLevels(unsigned long currentTime, bool& up, bool& down);
   void updateDigitalTwoButton(unsigned long currentTime);
   void applyStateChange(uint8_t state, unsigned long currentTime);
 

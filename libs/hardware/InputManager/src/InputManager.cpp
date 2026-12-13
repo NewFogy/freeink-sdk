@@ -634,15 +634,22 @@ bool InputManager::takePowerHoldReached() {
 }
 #endif
 
-void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
+// The levels of the two side keys. On the PaperDIY they are bare switches, filtered for contact bounce
+// (KeyDebounce.h).
+void InputManager::readTwoButtonLevels(const unsigned long currentTime, bool& up, bool& down) {
 #if FREEINK_DEVICE_PAPERDIY
-  // The two side keys are bare switches; the vendor demo filters them at 10 ms (KeyDebounce.h).
-  const bool up = sideKeyDebounce[0].update(currentTime, isDigitalPressed(twoButtonUpPin()));
-  const bool down = sideKeyDebounce[1].update(currentTime, isDigitalPressed(twoButtonDownPin()));
+  up = sideKeyDebounce[0].update(currentTime, isDigitalPressed(twoButtonUpPin()));
+  down = sideKeyDebounce[1].update(currentTime, isDigitalPressed(twoButtonDownPin()));
 #else
-  const bool up = isDigitalPressed(twoButtonUpPin());
-  const bool down = isDigitalPressed(twoButtonDownPin());
+  up = isDigitalPressed(twoButtonUpPin());
+  down = isDigitalPressed(twoButtonDownPin());
 #endif
+}
+
+void InputManager::updateDigitalTwoButton(const unsigned long currentTime) {
+  bool up = false;
+  bool down = false;
+  readTwoButtonLevels(currentTime, up, down);
   const uint8_t physical = static_cast<uint8_t>((up ? 1u : 0u) | (down ? 2u : 0u));
   trackSideKeyFeedback(up, down, currentTime);
   uint8_t auxiliaryState = serviceTouch();
