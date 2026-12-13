@@ -105,6 +105,20 @@ void healthy() {
   CHECK(regs[pm1::REG_I2C_CFG] == 0 && regs[pm1::REG_WDT_CNT] == 0);
 }
 
+// The PM1 keeps PWR_CFG across a reflash, so an LED left on by the last firmware would stay on.
+// Bring-up switches it off once, and leaves the other power bits alone.
+void ledIsOffAfterBringUp() {
+  regs[pm1::REG_PWR_CFG] = pm1::LED_EN | pm1::DCDC_EN;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::LED_EN) == 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::DCDC_EN) != 0);
+  // Not again later: a pattern that is running must not be cut by a retry.
+  CHECK(board::setStatusLed(true));
+  hostMillis += board::BOOT_RETRY_MS * 3;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::LED_EN) != 0);
+}
+
 void epdPower() {
   regs[pm1::REG_GPIO_OUT] = 0xA0;  // other outputs must survive
   CHECK(board::setEpdPower(true));
@@ -407,6 +421,7 @@ int main(int argc, char** argv) {
   };
   const Entry entries[] = {
       {"healthy", healthy},
+      {"led-off-at-bring-up", ledIsOffAfterBringUp},
       {"epd-power", epdPower},
       {"lit-rail-stays-up", litRailStaysUp},
       {"retries-after-failure", retriesAfterFailure},
