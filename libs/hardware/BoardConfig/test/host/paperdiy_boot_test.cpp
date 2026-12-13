@@ -52,6 +52,10 @@ bool hostI2cRead(uint8_t addr, uint8_t reg, uint8_t* out, size_t length) {
 }
 
 namespace {
+// BTN_CFG_1 reset value 0x2A: double-click gap 250 ms, long press 2 s, single click 250 ms.
+// Source: M5PM1 datasheet (EN) p.25-26, BTN_CFG (0x49), "Default: 0x2A".
+constexpr uint8_t BTN_CFG_1_DEFAULT = 0x2A;
+constexpr uint8_t BTN_CFG_1_CLICK_AND_DOUBLE_FIELDS = 0x66;  // [6:5] and [2:1]
 constexpr uint8_t GPIO2 = board::EPD_PWR_PIN;
 constexpr uint8_t GPIO3 = board::CHG_STAT_PIN;
 
@@ -60,7 +64,7 @@ void healthy() {
   regs[pm1::REG_GPIO_FUNC0] = 0xFF;  // every GPIO starts on an alternate function
   regs[pm1::REG_GPIO_MODE] = GPIO3;  // CHG_STAT starts as an output
   regs[pm1::REG_GPIO_DRV] = 0xFF;    // open drain
-  regs[pm1::REG_BTN_CFG_1] = pm1::BTN_DOWNLOAD_LOCK;
+  regs[pm1::REG_BTN_CFG_1] = pm1::BTN_DOWNLOAD_LOCK | BTN_CFG_1_DEFAULT;
   regs[pm1::REG_I2C_CFG] = 0x1F;  // idle sleep enabled
   regs[pm1::REG_WDT_CNT] = 0x10;  // watchdog armed
 
@@ -86,6 +90,11 @@ void healthy() {
 
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_SINGLE_RESET_DISABLE) != 0);
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_DOWNLOAD_LOCK) == 0);
+  // The chip's long press (download mode) must come later than the 3 s sleep hold: 2 s is the
+  // reset default, so the board sets the longest delay, 4 s, and leaves the other timings alone.
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);
+  CHECK((regs[pm1::REG_BTN_CFG_1] & BTN_CFG_1_CLICK_AND_DOUBLE_FIELDS) ==
+        (BTN_CFG_1_DEFAULT & BTN_CFG_1_CLICK_AND_DOUBLE_FIELDS));
   // A fast double press must reach the firmware as two clicks, not cut the power.
   CHECK((regs[pm1::REG_BTN_CFG_2] & pm1::BTN_DOUBLE_OFF_DISABLE) != 0);
   CHECK(regs[pm1::REG_I2C_CFG] == 0 && regs[pm1::REG_WDT_CNT] == 0);
@@ -146,6 +155,22 @@ void midSequenceFailureKeepsWakeSource() {
   CHECK(board::ensureBooted());
   // The retry must not overwrite the captured source with the cleared register.
   CHECK(board::bootWakeState().source == 0x20);
+}
+
+// The long-press delay is a safety setting: without it the chip enters download mode during
+// the 3 s sleep hold. A failed write must fail the bring-up so it is tried again.
+void longPressFailureIsRetried() {
+  regs[pm1::REG_WAKE_SRC] = 0x20;
+  regs[pm1::REG_BTN_CFG_1] = BTN_CFG_1_DEFAULT;
+  // Writes: I2C cfg, watchdog, wake clear, button config, then the long-press delay.
+  failWriteAt = 5;
+  CHECK(!board::ensureBooted());
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) != pm1::BTN_LONG_4S);
+
+  failWriteAt = 0;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);
 }
 
 void wakeSourceReadFailureIsNotCleared() {
@@ -326,6 +351,7 @@ int main(int argc, char** argv) {
       {"lit-rail-stays-up", litRailStaysUp},
       {"retries-after-failure", retriesAfterFailure},
       {"mid-sequence-failure", midSequenceFailureKeepsWakeSource},
+      {"long-press-retried", longPressFailureIsRetried},
       {"wake-read-failure", wakeSourceReadFailureIsNotCleared},
       {"charging", charging},
       {"power-button", powerButton},
