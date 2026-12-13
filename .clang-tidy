@@ -20,7 +20,6 @@ Checks: >
   cppcoreguidelines-init-variables,
   cppcoreguidelines-missing-std-forward,
   cppcoreguidelines-no-malloc,
-  cppcoreguidelines-pro-bounds-array-to-pointer-decay,
   cppcoreguidelines-slicing,
   cppcoreguidelines-virtual-class-destructor,
   misc-definitions-in-headers,

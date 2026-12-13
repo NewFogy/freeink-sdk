@@ -24,10 +24,15 @@ struct Pm1Snapshot {
 // One line, cut to fit. Returns the length written (not counting the end mark).
 inline int formatSnapshot(const Pm1Snapshot& s, char* out, size_t size) {
   if (!out || size == 0) return 0;
-  std::snprintf(out, size,
-                "PM1 pwr_src=0x%02X wake=0x%02X pwr_cfg=0x%02X gpio_in=0x%02X btn_status=0x%02X btn_cfg1=0x%02X "
-                "btn_cfg2=0x%02X",
-                s.pwrSrc, s.wakeSrc, s.pwrCfg, s.gpioIn, s.btnStatus, s.btnCfg1, s.btnCfg2);
+  const int written =
+      std::snprintf(out, size,
+                    "PM1 pwr_src=0x%02X wake=0x%02X pwr_cfg=0x%02X gpio_in=0x%02X btn_status=0x%02X btn_cfg1=0x%02X "
+                    "btn_cfg2=0x%02X",
+                    s.pwrSrc, s.wakeSrc, s.pwrCfg, s.gpioIn, s.btnStatus, s.btnCfg1, s.btnCfg2);
+  if (written < 0) {  // an encoding error leaves the buffer undefined
+    out[0] = '\0';
+    return 0;
+  }
   size_t length = 0;
   while (length < size && out[length] != '\0') ++length;
   return static_cast<int>(length);
