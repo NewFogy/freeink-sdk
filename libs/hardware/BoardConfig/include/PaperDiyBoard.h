@@ -104,9 +104,13 @@ inline bool captureAndClearWakeSource() {
 inline void runOptionalSteps(unsigned long nowMs) {
   BringUpState& state = bringUpState();
   if (state.optionalAllDone() || (state.optionalTried && nowMs - state.optionalTryMs < BOOT_RETRY_MS)) return;
+  const bool firstPass = !state.optionalTried;
   state.optionalTried = true;
   state.optionalTryMs = nowMs;
   using namespace m5pm1;
+  // The PM1 keeps PWR_CFG across a reflash, so an LED left on by the last firmware would stay on. Once
+  // only: a retry must not cut a pattern that is running.
+  if (firstPass) updateReg(REG_PWR_CFG, LED_EN, 0);
   if (!state.wakeDone) state.wakeDone = captureAndClearWakeSource();
   // The button take-over and the long-press delay go together: the delay is what keeps the 3 s sleep
   // hold under the chip's download-mode hold (M5Pm1.h, BTN_LONG_4S).

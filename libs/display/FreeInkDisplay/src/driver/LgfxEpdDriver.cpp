@@ -4,10 +4,13 @@
 
 #include <cstring>
 
+#include "PanelRotation.h"
+
 #if FREEINK_DRIVER_LGFX_EPD
 #include <M5GFX.h>  // pulls LovyanGFX; added to lib_deps only on the LilyGo env
 #include <esp_heap_caps.h>
 #include <lgfx/v1/platforms/esp32/Bus_EPD.h>
+
 #include <lgfx/v1/platforms/esp32/Panel_EPD.hpp>
 #endif
 
@@ -133,8 +136,10 @@ bool lastPushUsedCleanBank();
 lgfx::epd_mode::epd_mode_t epdModeFor(RefreshMode m) {
   switch (m) {
     case RefreshMode::Full:
-    case RefreshMode::Half: return lgfx::epd_mode::epd_text;
-    default: return lgfx::epd_mode::epd_fast;
+    case RefreshMode::Half:
+      return lgfx::epd_mode::epd_text;
+    default:
+      return lgfx::epd_mode::epd_fast;
   }
 }
 
@@ -301,7 +306,7 @@ void LgfxEpdDriver::begin(EpdBus& bus) {
 void LgfxEpdDriver::setRotation(EpdBus& bus, uint8_t quarterTurns) {
   (void)bus;
 #if FREEINK_DRIVER_LGFX_EPD
-  g_dev.setRotation(quarterTurns);
+  if (panelRotationIsSupported(quarterTurns)) g_dev.setRotation(quarterTurns);
 #else
   (void)quarterTurns;
 #endif
@@ -427,7 +432,8 @@ PanelDriver& lgfxEpdDriver() {
   return instance;
 }
 #elif FREEINK_DRIVER_LGFX_EPD
-#error "FREEINK_DRIVER_LGFX_EPD requires a board config: define `const LgfxEpdConfig& yourConfig();` in namespace freeink and build with -DFREEINK_LGFX_EPD_CONFIG=yourConfig"
+#error \
+    "FREEINK_DRIVER_LGFX_EPD requires a board config: define `const LgfxEpdConfig& yourConfig();` in namespace freeink and build with -DFREEINK_LGFX_EPD_CONFIG=yourConfig"
 #else
 // Driver not selected in this build: provide a stub so the accessor still links if
 // referenced. Never called (the facade only selects it under FREEINK_DRIVER_LGFX_EPD).
