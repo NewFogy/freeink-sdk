@@ -168,6 +168,10 @@ inline void logSnapshotWhenDue() {
 // after BOOT_RETRY_MS rather than cached, so a PM1 that was briefly busy does not leave the panel
 // unpowered for the whole session. The best-effort tier is attempted on the same schedule.
 inline bool ensureBooted() {
+  // The main task and the render task both call this, and the state below is plain data: hold the (recursive)
+  // bus lock for the whole pass so two callers cannot run a step twice. It does nothing until the lock is
+  // enabled a few lines down, on the first call, which runs in setup() before the render task exists.
+  const I2cBusLock lock;
   BringUpState& state = bringUpState();
   const unsigned long now = millis();
   if (!state.essentialReady) {
