@@ -204,6 +204,22 @@ void panelSupplySetupFailureIsRetried() {
   CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
 }
 
+// The display asks for the panel supply once at start-up. A PM1 that is still busy at that moment must
+// not leave the panel dark for the whole session, so the request waits and tries again.
+void displayRequestRetriesThePanelSupply() {
+  nackUntil = 1500;  // the PM1 answers again after 1.5 s
+  CHECK(board::enableEpdPowerWithRetries());
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+  CHECK(hostMillis >= 2000);  // it waited between the attempts
+}
+
+void displayRequestGivesUpAfterThreeAttempts() {
+  nackUntil = static_cast<unsigned long>(-1);
+  CHECK(!board::enableEpdPowerWithRetries());
+  CHECK(hostMillis >= 2 * board::BOOT_RETRY_MS);
+  CHECK(hostMillis < 4 * board::BOOT_RETRY_MS);  // three attempts, two waits, no more
+}
+
 // The long-press delay is a safety setting: without it the chip enters download mode during
 // the 3 s sleep hold. If only that write fails it is tried again.
 void longPressFailureIsRetried() {
@@ -398,6 +414,8 @@ int main(int argc, char** argv) {
       {"charge-enable-failure", chargeEnableFailureDoesNotKeepThePanelDark},
       {"charger-status-failure", chargerStatusSetupFailureDoesNotKeepThePanelDark},
       {"panel-supply-failure", panelSupplySetupFailureIsRetried},
+      {"display-request-retries", displayRequestRetriesThePanelSupply},
+      {"display-request-gives-up", displayRequestGivesUpAfterThreeAttempts},
       {"long-press-retried", longPressFailureIsRetried},
       {"wake-read-failure", wakeSourceReadFailureIsNotCleared},
       {"charging", charging},
