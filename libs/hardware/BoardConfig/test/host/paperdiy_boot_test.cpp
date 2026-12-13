@@ -27,8 +27,11 @@ std::array<uint8_t, 256> regs{};
 unsigned long nackUntil = 0;  // the PM1 NACKs everything until hostMillis reaches this
 int failWriteAt = 0;          // fail the Nth register write (counted from 1); 0 = never
 int writeCount = 0;
-int failReadsOfReg = -1;  // reads of this register fail; -1 = none
-int stuckWriteReg = -1;   // writes to this register are accepted but ignored; -1 = none
+int failReadsOfReg = -1;    // reads of this register fail; -1 = none
+int stuckWriteReg = -1;     // writes to this register are accepted but ignored; -1 = none
+int failWritesToReg = -1;   // every write to this register is refused (a NACK); -1 = none
+int btnCfgWrites = 0;       // writes seen to REG_BTN_CFG_1
+int failBtnCfgWriteAt = 0;  // refuse the Nth write to REG_BTN_CFG_1 (counted from 1); 0 = never
 unsigned busOperations = 0;
 }  // namespace
 
@@ -37,6 +40,8 @@ bool hostI2cWrite(uint8_t addr, const std::vector<uint8_t>& bytes) {
   if (addr != PM1_ADDR || hostMillis < nackUntil) return false;
   if (bytes.size() < 2) return true;
   if (++writeCount == failWriteAt) return false;
+  if (bytes[0] == failWritesToReg) return false;
+  if (bytes[0] == pm1::REG_BTN_CFG_1 && ++btnCfgWrites == failBtnCfgWriteAt) return false;
   if (bytes[0] == stuckWriteReg) return true;
   for (size_t i = 1; i < bytes.size(); ++i) regs[bytes[0] + i - 1] = bytes[i];
   return true;
@@ -142,32 +147,70 @@ void retriesAfterFailure() {
   CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);
 }
 
-void midSequenceFailureKeepsWakeSource() {
+// The panel supply and the charger status pin are all the display needs. Everything else (wake
+// source, button config, charging, double-click switch) is best effort: a register that will not
+// take its value must never keep the panel dark. Each one is retried on its own.
+void buttonConfigFailureDoesNotKeepThePanelDark() {
   regs[pm1::REG_WAKE_SRC] = 0x20;
-  // Writes: I2C cfg, watchdog, wake clear, then the button config. Fail the button write.
-  failWriteAt = 4;
-  CHECK(!board::ensureBooted());
+  regs[pm1::REG_BTN_CFG_1] = BTN_CFG_1_DEFAULT;
+  failWritesToReg = pm1::REG_BTN_CFG_1;
+  CHECK(board::ensureBooted());
+  CHECK(board::setEpdPower(true));
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);  // the rest of the setup still ran
   CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x20);
-  CHECK(regs[pm1::REG_WAKE_SRC] == 0);  // already cleared once captured
+  CHECK(regs[pm1::REG_WAKE_SRC] == 0);
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) != pm1::BTN_LONG_4S);
 
-  failWriteAt = 0;
+  failWritesToReg = -1;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());  // the retry
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_SINGLE_RESET_DISABLE) != 0);
+  CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);
+  CHECK(board::bootWakeState().source == 0x20);  // the captured source is not overwritten
+}
+
+void chargeEnableFailureDoesNotKeepThePanelDark() {
+  failWritesToReg = pm1::REG_PWR_CFG;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) == 0);
+  CHECK(board::setEpdPower(true));
+  failWritesToReg = -1;
   hostMillis += board::BOOT_RETRY_MS;
   CHECK(board::ensureBooted());
-  // The retry must not overwrite the captured source with the cleared register.
-  CHECK(board::bootWakeState().source == 0x20);
+  CHECK((regs[pm1::REG_PWR_CFG] & pm1::CHG_EN) != 0);
+}
+
+void chargerStatusSetupFailureDoesNotKeepThePanelDark() {
+  failWritesToReg = pm1::REG_GPIO_PULL0;
+  CHECK(board::ensureBooted());
+  CHECK(board::setEpdPower(true));
+  failWritesToReg = -1;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  CHECK((regs[pm1::REG_GPIO_PULL0] & board::CHG_STAT_PULL_MASK) == board::CHG_STAT_PULL_UP);
+}
+
+// Without the panel supply pin nothing can be drawn, so this one does fail the bring-up, and
+// is tried again after the pause.
+void panelSupplySetupFailureIsRetried() {
+  failWritesToReg = pm1::REG_GPIO_MODE;
+  CHECK(!board::ensureBooted());
+  CHECK(!board::setEpdPower(true));
+  failWritesToReg = -1;
+  hostMillis += board::BOOT_RETRY_MS;
+  CHECK(board::ensureBooted());
+  CHECK(board::setEpdPower(true));
+  CHECK((regs[pm1::REG_GPIO_OUT] & GPIO2) != 0);
 }
 
 // The long-press delay is a safety setting: without it the chip enters download mode during
-// the 3 s sleep hold. A failed write must fail the bring-up so it is tried again.
+// the 3 s sleep hold. If only that write fails it is tried again.
 void longPressFailureIsRetried() {
-  regs[pm1::REG_WAKE_SRC] = 0x20;
   regs[pm1::REG_BTN_CFG_1] = BTN_CFG_1_DEFAULT;
-  // Writes: I2C cfg, watchdog, wake clear, button config, then the long-press delay.
-  failWriteAt = 5;
-  CHECK(!board::ensureBooted());
+  failBtnCfgWriteAt = 2;  // 1 = the button take-over, 2 = the long-press delay
+  CHECK(board::ensureBooted());
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) != pm1::BTN_LONG_4S);
-
-  failWriteAt = 0;
   hostMillis += board::BOOT_RETRY_MS;
   CHECK(board::ensureBooted());
   CHECK((regs[pm1::REG_BTN_CFG_1] & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);
@@ -176,7 +219,7 @@ void longPressFailureIsRetried() {
 void wakeSourceReadFailureIsNotCleared() {
   regs[pm1::REG_WAKE_SRC] = 0x20;
   failReadsOfReg = pm1::REG_WAKE_SRC;
-  CHECK(!board::ensureBooted());
+  CHECK(board::ensureBooted());  // the wake source is only information
   CHECK(!board::bootWakeState().valid);
   CHECK(regs[pm1::REG_WAKE_SRC] == 0x20);  // never cleared unseen
 
@@ -184,6 +227,7 @@ void wakeSourceReadFailureIsNotCleared() {
   hostMillis += board::BOOT_RETRY_MS;
   CHECK(board::ensureBooted());
   CHECK(board::bootWakeState().valid && board::bootWakeState().source == 0x20);
+  CHECK(regs[pm1::REG_WAKE_SRC] == 0);
 }
 
 void charging() {
@@ -350,7 +394,10 @@ int main(int argc, char** argv) {
       {"epd-power", epdPower},
       {"lit-rail-stays-up", litRailStaysUp},
       {"retries-after-failure", retriesAfterFailure},
-      {"mid-sequence-failure", midSequenceFailureKeepsWakeSource},
+      {"button-config-failure", buttonConfigFailureDoesNotKeepThePanelDark},
+      {"charge-enable-failure", chargeEnableFailureDoesNotKeepThePanelDark},
+      {"charger-status-failure", chargerStatusSetupFailureDoesNotKeepThePanelDark},
+      {"panel-supply-failure", panelSupplySetupFailureIsRetried},
       {"long-press-retried", longPressFailureIsRetried},
       {"wake-read-failure", wakeSourceReadFailureIsNotCleared},
       {"charging", charging},
