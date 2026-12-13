@@ -56,6 +56,7 @@ constexpr uint32_t I2C_HZ = 100000;
 // --- registers ---
 // Source: the M5PM1 register map, docs/M5PM1_Datasheet_EN.pdf and src/M5PM1.h in github.com/m5stack/M5PM1
 // at 315d289; names and values cross-checked with M5Unified src/utility/power/M5PM1_Class.inl:16-50 (tag 0.3.1).
+constexpr uint8_t REG_PWR_SRC = 0x04;   // which supply powers the board (diagnostics only)
 constexpr uint8_t REG_PWR_CFG = 0x06;   // [3]BOOST_EN [2]LDO_EN [1]DCDC_EN [0]CHG_EN
                                         // auto-clears to 0 on reset/download/shutdown
 constexpr uint8_t REG_WAKE_SRC = 0x05;  // latched wake source; write 0 to clear

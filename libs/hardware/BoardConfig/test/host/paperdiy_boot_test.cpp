@@ -151,7 +151,7 @@ void snapshotReadsTheRealRegisters() {
   CHECK(board::readSnapshot(&snap));
   CHECK(snap.pwrSrc == 0x02 && snap.pwrCfg == 0x1F && snap.gpioIn == 0x08);
   CHECK(snap.btnStatus == 0x01 && snap.btnCfg2 == 0x00);
-  CHECK((snap.btnCfg1 & pm1::BTN_LONG_MASK) == pm1::BTN_LONG_4S);  // bring-up already moved the delay
+  CHECK(snap.btnCfg1 == 0x2A);  // exactly what the chip holds; the snapshot changes nothing
   CHECK(!board::readSnapshot(nullptr));
 }
 

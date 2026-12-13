@@ -15,6 +15,7 @@
 
 #include "I2cBusLock.h"
 #include "M5Pm1.h"
+#include "PaperDiyDiagnostics.h"
 #include "PowerButtonTracker.h"
 
 namespace freeink {
@@ -123,6 +124,37 @@ inline void runOptionalSteps(unsigned long nowMs) {
   if (!state.doubleOffDone) state.doubleOffDone = disableDoubleClickPowerOff();
 }
 
+// Reads the registers the first flash needs to see (PaperDiyDiagnostics.h). The wake source was cleared at
+// bring-up, so the value captured then is reported.
+inline bool readSnapshot(Pm1Snapshot* out) {
+  if (!out) return false;
+  using namespace m5pm1;
+  Pm1Snapshot snap;
+  snap.wakeSrc = bootWakeState().source;
+  if (!readReg(REG_PWR_SRC, &snap.pwrSrc) || !readReg(REG_PWR_CFG, &snap.pwrCfg) ||
+      !readReg(REG_GPIO_IN, &snap.gpioIn) || !readReg(REG_BTN_STATUS, &snap.btnStatus) ||
+      !readReg(REG_BTN_CFG_1, &snap.btnCfg1) || !readReg(REG_BTN_CFG_2, &snap.btnCfg2)) {
+    return false;
+  }
+  *out = snap;
+  return true;
+}
+
+// Prints the register snapshot to the serial log once, when the best-effort steps first all worked.
+inline void logSnapshotOnce() {
+  static bool logged = false;
+  if (logged) return;
+  logged = true;
+  Pm1Snapshot snap;
+  char line[160];
+  if (readSnapshot(&snap)) {
+    formatSnapshot(snap, line, sizeof(line));
+    Serial.printf("[PM1] %s\n", line);
+  } else {
+    Serial.printf("[PM1] register snapshot could not be read\n");
+  }
+}
+
 // Idempotent. Returns true once the panel supply pin is set up. A failure of that tier is retried
 // after BOOT_RETRY_MS rather than cached, so a PM1 that was briefly busy does not leave the panel
 // unpowered for the whole session. The best-effort tier is attempted on the same schedule.
@@ -140,6 +172,7 @@ inline bool ensureBooted() {
     if (!state.essentialReady) return false;
   }
   runOptionalSteps(now);
+  if (state.optionalAllDone()) logSnapshotOnce();
   return true;
 }
 
@@ -212,6 +245,12 @@ inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
   lastSampleMs = nowMs;
   bool pressed = false;
   const bool ok = readPowerButtonPressed(&pressed);
+  if (ok) {
+    // The measured hold times settle the UNSOURCED hold figures at the first flash.
+    static PressTimer timer;
+    const unsigned long heldMs = timer.update(nowMs, pressed);
+    if (heldMs > 0) Serial.printf("[PWR] power button released after %lu ms\n", heldMs);
+  }
   return tracker.update(nowMs, pressed, ok);
 }
 
