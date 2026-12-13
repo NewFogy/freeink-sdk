@@ -13,6 +13,7 @@
 
 #include <Arduino.h>
 
+#include "I2cBusLock.h"
 #include "M5Pm1.h"
 #include "PowerButtonTracker.h"
 
@@ -129,6 +130,8 @@ inline bool ensureBooted() {
   BringUpState& state = bringUpState();
   const unsigned long now = millis();
   if (!state.essentialReady) {
+    // The first call runs in setup(), before the render task exists; from here every PM1 transfer is locked.
+    enableI2cBusLock();
     if (state.essentialTried && now - state.essentialTryMs < BOOT_RETRY_MS) return false;
     state.essentialTried = true;
     state.essentialTryMs = now;

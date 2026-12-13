@@ -3,17 +3,19 @@
 // the battery gauge here). Two transfers in flight at once fail with ESP_ERR_INVALID_STATE, so
 // every helper holds this lock for one complete transfer. Recursive: helpers may nest.
 //
-// The Metalio enables it (see metalio::ensureBooted()), and EEGO A4 enables it before its
-// touch controller boots in a background task; on every other board it does nothing until
-// it has been tested there.
-#if defined(ESP_PLATFORM) && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_EEGO_A4)
+// The Metalio enables it (see metalio::ensureBooted()), EEGO A4 enables it before its
+// touch controller boots in a background task, and the PaperDIY enables it when its PM1 comes
+// up (paperdiy::ensureBooted()): the main loop polls the power button while the render task can
+// read the battery, and arduino-esp32 3.3.11 Wire does not lock begin, write, end. On every
+// other board it does nothing until it has been tested there.
+#if defined(ESP_PLATFORM) && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PAPERDIY)
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #endif
 
 namespace freeink {
 
-#if defined(ESP_PLATFORM) && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_EEGO_A4)
+#if defined(ESP_PLATFORM) && (FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_EEGO_A4 || FREEINK_DEVICE_PAPERDIY)
 inline bool& i2cBusLockEnabled() {
   static bool enabled = false;
   return enabled;

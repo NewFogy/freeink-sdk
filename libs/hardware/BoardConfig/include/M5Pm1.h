@@ -17,6 +17,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include "I2cBusLock.h"
+
 namespace freeink {
 namespace m5pm1 {
 
@@ -116,6 +118,7 @@ constexpr uint8_t GPIO_WAKE_MASK = 0x1F;
 // (SLP_TO=0) so it doesn't drop off the bus between transactions. Idempotent —
 // safe to call from each module's begin().
 inline void beginBus() {
+  const I2cBusLock busLock;
   Wire.begin(SDA, SCL, I2C_HZ);
   Wire.setTimeOut(4);
   Wire.beginTransmission(ADDR);
@@ -138,6 +141,7 @@ inline void beginBus() {
 constexpr uint32_t XFER_DELAY_US = 500;
 
 inline bool writeReg(uint8_t reg, uint8_t value) {
+  const I2cBusLock busLock;
   Wire.beginTransmission(ADDR);
   Wire.write(reg);
   Wire.write(value);
@@ -147,6 +151,7 @@ inline bool writeReg(uint8_t reg, uint8_t value) {
 }
 
 inline bool writeBytes(uint8_t reg, const uint8_t* data, uint8_t len) {
+  const I2cBusLock busLock;
   Wire.beginTransmission(ADDR);
   Wire.write(reg);
   for (uint8_t i = 0; i < len; ++i) Wire.write(data[i]);
@@ -161,6 +166,7 @@ inline bool writeReg16(uint8_t reg, uint16_t value) {
 }
 
 inline bool readBytes(uint8_t reg, uint8_t* data, uint8_t len) {
+  const I2cBusLock busLock;
   Wire.beginTransmission(ADDR);
   Wire.write(reg);
   if (Wire.endTransmission(false) != 0) return false;
@@ -181,12 +187,14 @@ inline bool readReg16(uint8_t reg, uint16_t* value) {
 }
 
 inline bool updateReg(uint8_t reg, uint8_t clearMask, uint8_t setMask) {
+  const I2cBusLock busLock;  // read and write as one unit
   uint8_t value = 0;
   if (!readReg(reg, &value)) return false;
   return writeReg(reg, static_cast<uint8_t>((value & ~clearMask) | setMask));
 }
 
 inline bool updateRegChecked(uint8_t reg, uint8_t clearMask, uint8_t setMask) {
+  const I2cBusLock busLock;  // write and read-back as one unit
   if (!updateReg(reg, clearMask, setMask)) return false;
   uint8_t value = 0;
   return readReg(reg, &value) && (value & (clearMask | setMask)) == setMask;
