@@ -12,6 +12,7 @@
 
 #include "BoardPaperDIYPins.h"
 #include "BoardPaperS3Pins.h"
+#include "PanelRotation.h"
 
 #define CHECK(cond)                                                                       \
   do {                                                                                    \
@@ -135,9 +136,19 @@ void framebufferBudget() {
   // 960x540 at one bit per pixel.
   CHECK(BoardConfig::MAX_FRAMEBUFFER_BYTES >= 960u * 540u / 8u);
 }
+
+// The panel is 960x540 landscape and can be turned half a turn. A quarter turn would make the
+// driver treat it as portrait and misdraw, so only 0 and 2 are accepted.
+void onlyHalfTurnsAreAcceptedForThePanel() {
+  CHECK(freeink::panelRotationIsSupported(0));
+  CHECK(freeink::panelRotationIsSupported(2));
+  for (unsigned turns : {1u, 3u, 4u, 6u, 7u, 255u})
+    CHECK(!freeink::panelRotationIsSupported(static_cast<uint8_t>(turns)));
+}
 }  // namespace
 
 int main() {
+  onlyHalfTurnsAreAcceptedForThePanel();
   wiring();
   flipTurnsTheScreenAndTheKeysTogether();
   noOutputEnablePin();
