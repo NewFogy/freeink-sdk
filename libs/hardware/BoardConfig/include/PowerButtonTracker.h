@@ -10,8 +10,8 @@
 
 namespace freeink {
 
-// How long the button is held to ask for sleep. The PM1's own long-press (download
-// mode) is longer, but its length is not published: confirm on the device.
+// How long the button is held to ask for sleep. The PM1's own long-press (download mode) must be
+// longer: it is 2 s after a reset and the firmware moves it to 4 s (M5Pm1.h, BTN_LONG_4S).
 constexpr unsigned long POWER_HOLD_MS = 3000;  // Source: owner spec R6 (SPEC-draft.md, hold about 3 s to sleep)
 
 struct PowerButtonEvents {
@@ -41,7 +41,12 @@ class PowerButtonTracker {
     }
     const PressEvents pressed = timeline_.update(nowMs, down);
     events.pressStarted = pressed.started;
-    events.holdReached = pressed.holdReached;
+    if (pressed.started) holdReported_ = false;
+    // A press that was held long enough counts even if every read around the mark failed and the
+    // first good read is the release: the owner asked for sleep. It is still reported only once.
+    const bool heldLongEnoughAtRelease = pressed.released && pressed.kind != PressKind::Tap && !holdReported_;
+    events.holdReached = pressed.holdReached || heldLongEnoughAtRelease;
+    if (events.holdReached) holdReported_ = true;
     events.clicked = pressed.released && pressed.kind == PressKind::Tap;
     events.down = timeline_.down();
     return events;
@@ -53,6 +58,7 @@ class PowerButtonTracker {
   PressTimeline timeline_{POWER_HOLD_MS, 0};
   bool seeded_ = false;
   bool ignoring_ = false;
+  bool holdReported_ = false;
 };
 
 }  // namespace freeink
