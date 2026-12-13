@@ -20,6 +20,7 @@ Exit status: 0 clean, 1 a function is flagged, 2 the check could not run.
 """
 
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +42,7 @@ SKIP_PARTS = (
 
 # (label, attribute on a lizard function, limit)
 ALLOW_MARKER = "complexity-allow"
+FUNCTION_BODY = re.compile(r"\)\s*(?:const\s*)?(?:noexcept\s*)?\{")
 
 MEASURES = (
     ("CCN", "cyclomatic_complexity", MAX_CYCLOMATIC),
@@ -67,11 +69,29 @@ def wanted(path):
 
 
 def changed_files(args):
+    """[(path, path at the base)]: the second differs from the first only for a renamed file."""
     if args.staged:
-        names = run_git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], args.repo)
+        listing = run_git(["diff", "--cached", "--name-status", "-M", "--diff-filter=ACMRT", "-z"], args.repo)
     else:
-        names = run_git(["diff", "--name-only", "--diff-filter=ACMR", "-z", f"{args.base}...HEAD"], args.repo)
-    return [n for n in names.split("\0") if n and wanted(n)]
+        listing = run_git(
+            ["diff", "--name-status", "-M", "--diff-filter=ACMRT", "-z", f"{args.base}...HEAD"], args.repo
+        )
+    fields = [f for f in listing.split("\0") if f != ""]
+    changed = []
+    index = 0
+    while index < len(fields):
+        status = fields[index]
+        if status.startswith(("R", "C")):  # rename or copy: status, old path, new path
+            old, new = fields[index + 1], fields[index + 2]
+            index += 3
+            if wanted(new):
+                changed.append((new, old if status.startswith("R") else None))
+        else:
+            path = fields[index + 1]
+            index += 2
+            if wanted(path):
+                changed.append((path, path))
+    return changed
 
 
 def measure(source, filename):
@@ -82,23 +102,31 @@ def measure(source, filename):
         raise CheckError("lizard is not installed; pip install lizard") from error
     found = {}
     for function in lizard.analyze_file.analyze_source_code(filename, source).function_list:
-        kept = found.get(function.long_name)
-        # Overloads with the same text: keep the most complex so none can hide.
+        # Keyed by the qualified name, not the full text with its parameters, so renaming or adding a parameter of an
+        # old function does not make it look new. Overloads share a name: keep the most complex so none can hide.
+        kept = found.get(function.name)
         if kept is None or function.cyclomatic_complexity > kept.cyclomatic_complexity:
-            found[function.long_name] = function
+            found[function.name] = function
     return found
 
 
-def allowed(function, lines):
-    """True when the function's own body carries the allow marker."""
-    return any(ALLOW_MARKER in line for line in lines[function.start_line - 1 : function.end_line])
+REASON = re.compile(rf"{ALLOW_MARKER}:\s*(\S+(?:\s+\S+)+)")  # a reason is at least two words
+
+
+def marker_state(function, lines):
+    """"none", "ok" (the marker and a reason), or "no reason" (the marker alone) for the function's own body."""
+    body = lines[function.start_line - 1 : function.end_line]
+    if not any(ALLOW_MARKER in line for line in body):
+        return "none"
+    return "ok" if any(REASON.search(line) for line in body) else "no reason"
 
 
 def flagged(current, baseline, lines=()):
     """Describe each function that is over a limit and new or worse. baseline may be empty."""
     problems = []
     for name, function in sorted(current.items(), key=lambda item: item[1].start_line):
-        if allowed(function, lines):
+        marker = marker_state(function, lines)
+        if marker == "ok":
             continue
         before = baseline.get(name)
         reasons = []
@@ -110,6 +138,8 @@ def flagged(current, baseline, lines=()):
                 reasons.append(f"{label} {now} (new, limit {limit})")
             elif now > getattr(before, attribute):
                 reasons.append(f"{label} {getattr(before, attribute)} -> {now} (limit {limit})")
+        if reasons and marker == "no reason":
+            reasons.append(f"the {ALLOW_MARKER} marker needs a reason after the colon (at least two words)")
         if reasons:
             problems.append((function.start_line, name, "; ".join(reasons)))
     return problems
@@ -135,10 +165,12 @@ def read_baseline(path, repo, revision):
 def check(paths, repo, revision=None, staged=False):
     """Return a list of 'path:line: name: reasons' strings."""
     results = []
-    for path in paths:
+    for path, old_path in paths:
         source = read_current(path, repo, staged)
         current = measure(source, path)
-        baseline = measure(read_baseline(path, repo, revision), path) if revision else {}
+        if not current and FUNCTION_BODY.search(source):
+            raise CheckError(f"{path}: the parser found no functions in code that has function bodies; cannot judge it")
+        baseline = measure(read_baseline(old_path, repo, revision), path) if revision and old_path else {}
         for line, name, reasons in flagged(current, baseline, source.splitlines()):
             results.append(f"{path}:{line}: {name}: {reasons}")
     return results
@@ -158,7 +190,7 @@ def main(argv):
             missing = [f for f in args.files if not (Path(args.repo) / f).is_file()]
             if missing:
                 raise CheckError(f"file not found: {', '.join(missing)}")
-            problems = check([f for f in args.files if wanted(f)], args.repo)
+            problems = check([(f, None) for f in args.files if wanted(f)], args.repo)
         elif args.staged:
             problems = check(changed_files(args), args.repo, revision="HEAD", staged=True)
         else:
