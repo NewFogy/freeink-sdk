@@ -46,60 +46,94 @@ inline WakeState& bootWakeState() {
   return state;
 }
 
-// Two quick presses should reach the firmware as two clicks, so the PM1's own double-click
-// power-off is switched off. It is a convenience, not a boot requirement: a failed write is
-// tried again about once a second (from the button poll) until it works.
-struct DoubleOffState {
-  bool done = false;
-  bool tried = false;
-  unsigned long lastTryMs = 0;
+// Bring-up has two tiers. The essential tier is what the panel needs: the EPD_PWR pin set up as a
+// push-pull output. If it fails, nothing can be drawn, so ensureBooted() reports false and the
+// whole bring-up is tried again after BOOT_RETRY_MS.
+//
+// Everything else is best effort, each step with its own done flag: capture and clear the wake
+// source, take over the power button, set the long-press delay, enable charging, set up the charger
+// status pin, and turn off the double-click power-off. A register that will not take its value must
+// not keep the panel dark, so a failed step is only retried, together with the other unfinished ones,
+// about once a second (from ensureBooted(), which every PM1 helper calls).
+struct BringUpState {
+  bool essentialReady = false;
+  bool essentialTried = false;
+  unsigned long essentialTryMs = 0;
+
+  bool optionalTried = false;
+  unsigned long optionalTryMs = 0;
+  bool wakeDone = false;
+  bool buttonDone = false;
+  bool chargeEnableDone = false;
+  bool chargeStatusDone = false;
+  bool doubleOffDone = false;
+
+  bool optionalAllDone() const {
+    return wakeDone && buttonDone && chargeEnableDone && chargeStatusDone && doubleOffDone;
+  }
 };
 
-inline DoubleOffState& doubleOffState() {
-  static DoubleOffState state;
+inline BringUpState& bringUpState() {
+  static BringUpState state;
   return state;
 }
 
-inline void tryDisableDoubleOff(unsigned long nowMs) {
-  DoubleOffState& state = doubleOffState();
-  if (state.done || (state.tried && nowMs - state.lastTryMs < BOOT_RETRY_MS)) return;
-  state.tried = true;
-  state.lastTryMs = nowMs;
-  state.done = m5pm1::disableDoubleClickPowerOff();
+inline bool setUpPanelSupplyPin() {
+  using namespace m5pm1;
+  // EPD_PWR: plain GPIO, push-pull output. The level is left alone, so a rail that is already
+  // up stays up.
+  return updateRegChecked(REG_GPIO_FUNC0, EPD_PWR_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_DRV, EPD_PWR_PIN, 0) &&
+         updateRegChecked(REG_GPIO_MODE, 0, EPD_PWR_PIN);
 }
 
-// Idempotent. Returns true once the PM1 is configured. A failure is retried after
-// BOOT_RETRY_MS rather than cached, so a PM1 that was briefly busy does not leave
-// the panel unpowered for the whole session.
-inline bool ensureBooted() {
-  static bool ready = false;
-  static bool attempted = false;
-  static unsigned long lastAttemptMs = 0;
-  if (ready) return true;
-  const unsigned long now = millis();
-  if (attempted && now - lastAttemptMs < BOOT_RETRY_MS) return false;
-  attempted = true;
-  lastAttemptMs = now;
-
+inline bool setUpChargerStatusPin() {
   using namespace m5pm1;
-  beginBus();
+  // CHG_STAT: plain GPIO, input with pull-up.
+  return updateRegChecked(REG_GPIO_FUNC0, CHG_STAT_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_MODE, CHG_STAT_PIN, 0) &&
+         updateRegChecked(REG_GPIO_PULL0, CHG_STAT_PULL_MASK, CHG_STAT_PULL_UP);
+}
+
+// Reads the wake source once and clears the latch only after it was captured, so a failed read does
+// not lose it and a retry does not overwrite it.
+inline bool captureAndClearWakeSource() {
   WakeState& wake = bootWakeState();
-  if (!wake.valid) wake.valid = readWakeSource(&wake.source);
-  // Clear the latch only once it was captured, so a failed read does not lose it.
-  const bool wakeHandled = wake.valid && clearWakeSource();
-  ready = wakeHandled && configureAppPowerButton() && setDownloadHoldToFourSeconds() &&
-          // The PM1 only charges when CHG_EN is set, and clears it on every reset.
-          updateRegChecked(REG_PWR_CFG, 0, CHG_EN) &&
-          // EPD_PWR: plain GPIO, push-pull output. The level is left alone, so a rail
-          // that is already up stays up.
-          updateRegChecked(REG_GPIO_FUNC0, EPD_PWR_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_DRV, EPD_PWR_PIN, 0) &&
-          updateRegChecked(REG_GPIO_MODE, 0, EPD_PWR_PIN) &&
-          // CHG_STAT: plain GPIO, input with pull-up.
-          updateRegChecked(REG_GPIO_FUNC0, CHG_STAT_FUNC_MASK, 0) && updateRegChecked(REG_GPIO_MODE, CHG_STAT_PIN, 0) &&
-          updateRegChecked(REG_GPIO_PULL0, CHG_STAT_PULL_MASK, CHG_STAT_PULL_UP);
-  // The panel supply and the charger matter more, so a failure here never fails the boot.
-  if (ready) tryDisableDoubleOff(now);
-  return ready;
+  if (!wake.valid) wake.valid = m5pm1::readWakeSource(&wake.source);
+  return wake.valid && m5pm1::clearWakeSource();
+}
+
+inline void runOptionalSteps(unsigned long nowMs) {
+  BringUpState& state = bringUpState();
+  if (state.optionalAllDone() || (state.optionalTried && nowMs - state.optionalTryMs < BOOT_RETRY_MS)) return;
+  state.optionalTried = true;
+  state.optionalTryMs = nowMs;
+  using namespace m5pm1;
+  if (!state.wakeDone) state.wakeDone = captureAndClearWakeSource();
+  // The button take-over and the long-press delay go together: the delay is what keeps the 3 s sleep
+  // hold under the chip's download-mode hold (M5Pm1.h, BTN_LONG_4S).
+  if (!state.buttonDone) state.buttonDone = configureAppPowerButton() && setDownloadHoldToFourSeconds();
+  // The PM1 only charges when CHG_EN is set, and clears it on every reset.
+  if (!state.chargeEnableDone) state.chargeEnableDone = updateRegChecked(REG_PWR_CFG, 0, CHG_EN);
+  if (!state.chargeStatusDone) state.chargeStatusDone = setUpChargerStatusPin();
+  // Two quick presses should reach the firmware as two clicks, not cut the power.
+  if (!state.doubleOffDone) state.doubleOffDone = disableDoubleClickPowerOff();
+}
+
+// Idempotent. Returns true once the panel supply pin is set up. A failure of that tier is retried
+// after BOOT_RETRY_MS rather than cached, so a PM1 that was briefly busy does not leave the panel
+// unpowered for the whole session. The best-effort tier is attempted on the same schedule.
+inline bool ensureBooted() {
+  BringUpState& state = bringUpState();
+  const unsigned long now = millis();
+  if (!state.essentialReady) {
+    if (state.essentialTried && now - state.essentialTryMs < BOOT_RETRY_MS) return false;
+    state.essentialTried = true;
+    state.essentialTryMs = now;
+    m5pm1::beginBus();
+    state.essentialReady = setUpPanelSupplyPin();
+    if (!state.essentialReady) return false;
+  }
+  runOptionalSteps(now);
+  return true;
 }
 
 // Raise or drop the panel supply. The boost converter (ESP GPIO46) and the panel
@@ -154,7 +188,6 @@ inline PowerButtonEvents pollPowerButton(unsigned long nowMs) {
   }
   sampled = true;
   lastSampleMs = nowMs;
-  tryDisableDoubleOff(nowMs);
   bool pressed = false;
   const bool ok = readPowerButtonPressed(&pressed);
   return tracker.update(nowMs, pressed, ok);
